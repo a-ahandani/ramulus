@@ -839,7 +839,7 @@ function TurnEnd({ turn }: { turn: Item[] }) {
   )
 }
 
-export type Answer = { picked: number[]; other: string }
+type Answer = { picked: number[]; other: string }
 const typed = (a: Answer) => a.other.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
 
 /** The key presses, one per entry, that answer Claude Code's question menu; checked by hand against Claude Code 2.1.340. */
@@ -861,7 +861,7 @@ export function askKeys(qs: { options?: unknown; multiSelect?: unknown }[], answ
   return keys
 }
 
-export type Prompt = { question: string; options: { key: string; label: string }[] }
+type Prompt = { question: string; options: { key: string; label: string }[] }
 const OPTION = /^(\s*)(?:❯\s*)?(\d)\.\s+(.*\S)/
 
 /** The numbered menu at the foot of the terminal, such as Claude Code's "Do you want to proceed?"; its options vary by tool and settings. */

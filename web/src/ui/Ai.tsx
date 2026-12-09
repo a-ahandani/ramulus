@@ -278,10 +278,10 @@ export function AgentTerminal(p: {
       latest.current.bind?.({
         paste: (t) => xt.paste(t),
         send,
-        // the rows on show, so the chat can read a menu Claude Code draws only in the terminal
+        // the live screen, even when scrolled up, so the chat can read a menu Claude Code draws only in the terminal
         screen: () => {
           const b = xt.buffer.active
-          return Array.from({ length: xt.rows }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '')
+          return Array.from({ length: xt.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? '')
         },
       })
       if (latest.current.focus) {
