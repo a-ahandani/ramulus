@@ -39,6 +39,8 @@ Ramulus finds Claude Code, Codex, Gemini CLI or opencode on your computer and as
 - One click drafts a commit message or a branch name, ready for you to edit.
 - Stuck on a merge conflict? One click hands the file to your agent with a prompt you can change first.
 - Claude Code tabs are named after the conversation, and a mark tells you when one finishes while you're looking elsewhere.
+- Claude Code tabs open as a chat: pictures, clickable links, long output folded away. The terminal button shows the same conversation as Claude Code draws it.
+- If Claude Code stops at a usage limit, the chat carries on by itself when the limit resets.
 - Terminal tabs stay alive in the background, so switching between them is instant.
 
 ![Claude Code in the agent panel below the graph, summarising the change it just made](docs/screenshots/agent.png)

@@ -239,6 +239,11 @@ export function createTerminals(dir) {
       return { ids, since }
     },
     working,
+    /** A Claude Code tab's conversation as it started (its uuid), and its running program, which may have moved on. */
+    claudeTab(repo, id) {
+      const s = sessions.get(key(repo, id))
+      return s?.agent === 'claude' ? { uuid: s.uuid, pid: s.proc && !s.exit ? s.proc.pid : undefined } : undefined
+    },
     /** Calls `fn` with `{ replay }`, what the tab printed so far, then `{ data }` as it prints, then `{ exit }`. */
     attach(repo, id, fn) {
       const s = sessions.get(key(repo, id))

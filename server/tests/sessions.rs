@@ -202,3 +202,44 @@ fn an_agent_at_work_keeps_the_computer_awake() {
     assert!(!terms.working(Duration::ZERO));
     terms.stop_all();
 }
+
+#[test]
+fn reads_whole_new_lines_of_a_transcript_its_tail_and_again_after_a_rewrite() {
+    use ramulus::sessions::{agent_log, Log};
+    let root = tmp("ramulus-log-");
+    let at = s(&root.join("log.repo")).to_string();
+    let claude = root.join("claude");
+    let env: ramulus::Env = [("CLAUDE_CONFIG_DIR".to_string(), s(&claude).to_string())].into();
+    let dir = claude.join("projects").join(at.replace(|c: char| !c.is_ascii_alphanumeric(), "-"));
+    let path = dir.join(format!("{C1}.jsonl"));
+    let log = |id: &str, size, next, text: &str| Log {
+        id: id.to_string(),
+        size,
+        next,
+        text: text.to_string(),
+    };
+    assert_eq!(agent_log(&at, C1, 0, &env, None), log(C1, 0, 0, ""));
+    std::fs::create_dir_all(&dir).unwrap();
+    // a line still being written waits for its end
+    std::fs::write(&path, "{\"a\":1}\n{\"b\":\"é\"}\n{\"c\"").unwrap();
+    assert_eq!(agent_log(&at, C1, 0, &env, None), log(C1, 23, 19, "{\"a\":1}\n{\"b\":\"é\"}\n"));
+    assert_eq!(agent_log(&at, C1, 19, &env, None), log(C1, 23, 19, ""));
+    // the last bytes start inside a line, which is left out
+    assert_eq!(agent_log(&at, C1, -16, &env, None), log(C1, 23, 19, "{\"b\":\"é\"}\n"));
+    assert_eq!(agent_log(&at, C1, -100, &env, None), log(C1, 23, 19, "{\"a\":1}\n{\"b\":\"é\"}\n"));
+    std::fs::write(&path, "{\"d\":1}\n").unwrap();
+    assert_eq!(agent_log(&at, C1, 19, &env, None), log(C1, 8, 8, "{\"d\":1}\n"));
+
+    // the running program moved to the conversation /clear made, if the file it left is its own
+    std::fs::create_dir_all(claude.join("sessions")).unwrap();
+    std::fs::write(dir.join(format!("{C2}.jsonl")), "{\"e\":1}\n").unwrap();
+    let note = |pid: u32, cwd: &str| std::fs::write(claude.join("sessions").join("4242.json"), json!({ "pid": pid, "sessionId": C2, "cwd": cwd }).to_string()).unwrap();
+    note(4242, &at);
+    assert_eq!(agent_log(&at, C1, 0, &env, Some(4242)), log(C2, 8, 8, "{\"e\":1}\n"));
+    assert_eq!(agent_log(&at, C1, 0, &env, None).id, C1);
+    // left behind by another process, or for another folder
+    note(4243, &at);
+    assert_eq!(agent_log(&at, C1, 0, &env, Some(4242)).id, C1);
+    note(4242, s(&root.join("other")));
+    assert_eq!(agent_log(&at, C1, 0, &env, Some(4242)).id, C1);
+}

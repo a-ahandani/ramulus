@@ -56,7 +56,7 @@ pub struct App {
 }
 
 const SHELL_OPS: [&str; 10] = ["repos", "pins", "setPins", "prefs", "setPrefs", "findRepos", "pickFolder", "ai", "setAi", "openRepo"];
-const REPO_OPS: [&str; 51] = [
+const REPO_OPS: [&str; 52] = [
     "load",
     "init",
     "files",
@@ -106,6 +106,7 @@ const REPO_OPS: [&str; 51] = [
     "termList",
     "termOrder",
     "agentSessions",
+    "agentLog",
     "termStop",
     "aiAsk",
 ];
@@ -474,6 +475,10 @@ impl App {
                 done()
             }
             "agentSessions" => val(sessions::agent_sessions(repo, self.terms.held(repo), env).await),
+            "agentLog" => match self.terms.claude_tab(repo, &term_id(b.get("id"))?) {
+                Some((uuid, pid)) => val(sessions::agent_log(repo, &uuid, b.i64("from").unwrap_or(0), env, pid)),
+                None => Ok(Value::Null),
+            },
             "termStop" => {
                 if b.truthy("all") {
                     self.terms.stop(repo, None);

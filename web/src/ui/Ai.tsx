@@ -112,6 +112,8 @@ export function AgentTerminal(p: {
   onState: (s: { running: boolean; agent?: string }) => void
   onFocused: () => void
   onPasted: () => void
+  /** hands over a way to type into the tab, for the chat view; undefined once the terminal is gone */
+  bind?: (api: { paste: (text: string) => void; send: (data: string) => void } | undefined) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<{ paste: (t: string) => void; focus: () => void; setTheme: () => void; restart: () => void } | undefined>(undefined)
@@ -273,11 +275,13 @@ export function AgentTerminal(p: {
             .catch(() => {})
         },
       }
+      latest.current.bind?.({ paste: (t) => xt.paste(t), send })
       if (latest.current.focus) {
         xt.focus()
         latest.current.onFocused()
       }
       cleanup = () => {
+        latest.current.bind?.(undefined)
         ro.disconnect()
         clearTimeout(telling)
         link?.close()

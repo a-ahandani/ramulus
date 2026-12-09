@@ -106,6 +106,8 @@ struct Session {
     resume: Option<String>,
     /// when its program started, in ms
     started: i64,
+    /// its program's process id, which Claude Code names its session file after
+    pid: Option<u32>,
     state: Mutex<State>,
     tx: broadcast::Sender<Msg>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
@@ -122,6 +124,7 @@ impl Session {
             uuid,
             resume: None,
             started: now_ms(),
+            pid: None,
             state: Mutex::new(State {
                 buf,
                 exit,
@@ -261,7 +264,7 @@ fn keep_awake(sessions: Weak<Mutex<HashMap<String, Arc<Session>>>>, wake: Arc<Wa
     });
 }
 
-fn valid_uuid(s: &str) -> bool {
+pub fn valid_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -594,6 +597,7 @@ impl Terminals {
             cmd.env("LANG", "en_US.UTF-8");
         }
         let child = pair.slave.spawn_command(cmd).map_err(|e| Error(e.to_string()))?;
+        s.pid = child.process_id();
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(|e| Error(e.to_string()))?;
         *s.writer.lock().unwrap() = Some(pair.master.take_writer().map_err(|e| Error(e.to_string()))?);
@@ -673,6 +677,13 @@ impl Terminals {
             }
         }
         held
+    }
+
+    /// A Claude Code tab's conversation as it started (its uuid), and its running program, which may have moved on.
+    pub fn claude_tab(&self, repo: &str, id: &str) -> Option<(String, Option<u32>)> {
+        let s = self.get(repo, id).filter(|s| s.agent.as_deref() == Some("claude"))?;
+        let running = s.state.lock().unwrap().exit.is_none();
+        Some((s.uuid.clone(), s.pid.filter(|_| running)))
     }
 
     /// Sends the tab's output on `out` as `{"ch","replay"}` with what it printed so far, then `{"ch","data"}` as it prints,

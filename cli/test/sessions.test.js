@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { agentSessions } from '../lib/sessions.js'
+import { agentLog, agentSessions } from '../lib/sessions.js'
 import { claudeBusy, createTerminals } from '../lib/term.js'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ramulus-sessions-')))
@@ -128,5 +128,39 @@ describe('agent sessions', { skip: process.platform === 'win32' }, () => {
     await assert.rejects(terms.start(repo, 'e', 'agent', 'codex', 80, 24, env, 'a&calc'), /cannot be resumed/)
     await assert.rejects(terms.start(repo, 'e', 'agent', 'claude', 80, 24, env, 'not-a-uuid'), /cannot be resumed/)
     terms.stopAll()
+  })
+})
+
+describe('agentLog', () => {
+  const at = join(root, 'log.repo')
+  const dir = join(env.CLAUDE_CONFIG_DIR, 'projects', at.replace(/[^a-zA-Z0-9]/g, '-'))
+
+  it('reads whole new lines of a transcript, its tail, and again after a rewrite', () => {
+    const path = join(dir, `${C1}.jsonl`)
+    assert.deepEqual(agentLog(at, C1, 0, env), { id: C1, size: 0, next: 0, text: '' })
+    mkdirSync(dir, { recursive: true })
+    // a line still being written waits for its end
+    writeFileSync(path, '{"a":1}\n{"b":"é"}\n{"c"')
+    assert.deepEqual(agentLog(at, C1, 0, env), { id: C1, size: 23, next: 19, text: '{"a":1}\n{"b":"é"}\n' })
+    assert.deepEqual(agentLog(at, C1, 19, env), { id: C1, size: 23, next: 19, text: '' })
+    // the last bytes start inside a line, which is left out
+    assert.deepEqual(agentLog(at, C1, -16, env), { id: C1, size: 23, next: 19, text: '{"b":"é"}\n' })
+    assert.deepEqual(agentLog(at, C1, -100, env), { id: C1, size: 23, next: 19, text: '{"a":1}\n{"b":"é"}\n' })
+    writeFileSync(path, '{"d":1}\n')
+    assert.deepEqual(agentLog(at, C1, 19, env), { id: C1, size: 8, next: 8, text: '{"d":1}\n' })
+  })
+
+  it('follows the running program to the conversation /clear moved it to, if its file is its own', () => {
+    mkdirSync(join(env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
+    writeFileSync(join(dir, `${C2}.jsonl`), '{"e":1}\n')
+    const note = (pid, cwd) => writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'sessions', '4242.json'), JSON.stringify({ pid, sessionId: C2, cwd }))
+    note(4242, at)
+    assert.deepEqual(agentLog(at, C1, 0, env, 4242), { id: C2, size: 8, next: 8, text: '{"e":1}\n' })
+    assert.equal(agentLog(at, C1, 0, env).id, C1)
+    // left behind by another process, or for another folder
+    note(4243, at)
+    assert.equal(agentLog(at, C1, 0, env, 4242).id, C1)
+    note(4242, join(root, 'other'))
+    assert.equal(agentLog(at, C1, 0, env, 4242).id, C1)
   })
 })

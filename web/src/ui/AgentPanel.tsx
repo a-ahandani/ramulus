@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { DEFAULT_PROMPTS, fillPrompt } from '../git/ai'
 import type { AgentSession, AiSettings, Backend, TermKind, TermTab } from '../git/backend'
 import { AgentTerminal } from './Ai'
+import { Chat } from './Chat'
 import { AgentLogo, Icon, finished, moved, sessionMeta, sortDrag, sortKey, termTitle } from './bits'
 import type { MenuState } from './Menu'
 
@@ -42,6 +43,19 @@ export function useAgentPanel(p: {
   const search = useRef<HTMLInputElement>(null)
   const termsRef = useRef(terms)
   termsRef.current = terms
+  /** Claude Code tabs show as a conversation unless switched to their terminal, which keeps running behind it */
+  const [views, setViews] = useState<Record<string, 'chat' | 'term'>>({})
+  const chatOk = (t: TermTab) => t.kind === 'agent' && t.agent === 'claude' && !!p.be.agentLog
+  const viewOf = (t: TermTab) => (chatOk(t) ? (views[t.id] ?? 'chat') : 'term')
+  const apis = useRef(new Map<string, { paste: (text: string) => void; send: (data: string) => void }>())
+  const typeInto = (id: string, text: string) => {
+    const api = apis.current.get(id)
+    if (!api) return false
+    api.paste(text)
+    // Claude Code takes the pasted text in first, then Return sends it
+    setTimeout(() => api.send('\r'), 150)
+    return true
+  }
 
   const activeTerm = terms.find((t) => t.id === termActive) ?? terms[terms.length - 1]
   const looking = p.active && shown ? activeTerm?.id : undefined
@@ -130,6 +144,7 @@ export function useAgentPanel(p: {
   const close = (id: string) => {
     p.be.termStop?.(id).catch(() => {})
     made.current.delete(id)
+    setViews(({ [id]: _, ...rest }) => rest)
     const i = terms.findIndex((t) => t.id === id)
     const rest = terms.filter((t) => t.id !== id)
     setTerms(rest)
@@ -300,31 +315,69 @@ export function useAgentPanel(p: {
     <div key="terms" class="diff-pane term-panes" hidden={!shown}>
       {terms
         .filter((t) => made.current.has(t.id))
-        .map((t) => (
-          <AgentTerminal
-            key={t.id}
-            be={p.be}
-            id={t.id}
-            kind={t.kind}
-            agent={t.agent}
-            resume={t.resume}
-            look={p.look}
-            shown={t.id === activeTerm?.id}
-            focus={focus && t.id === activeTerm?.id}
-            onFocused={() => setFocus(false)}
-            paste={paste?.tab === t.id ? paste : undefined}
-            restart={restart.tab === t.id ? restart.n : 0}
-            onState={(st) => setTermRunning((m) => ({ ...m, [t.id]: st.running }))}
-            onPasted={() => setPaste(undefined)}
-          />
-        ))}
+        .flatMap((t) => {
+          const view = viewOf(t)
+          const here = t.id === activeTerm?.id
+          return [
+            <AgentTerminal
+              key={t.id}
+              be={p.be}
+              id={t.id}
+              kind={t.kind}
+              agent={t.agent}
+              resume={t.resume}
+              look={p.look}
+              shown={here && view === 'term'}
+              focus={focus && here && view === 'term'}
+              onFocused={() => setFocus(false)}
+              paste={paste?.tab === t.id && view === 'term' ? paste : undefined}
+              restart={restart.tab === t.id ? restart.n : 0}
+              onState={(st) => setTermRunning((m) => ({ ...m, [t.id]: st.running }))}
+              onPasted={() => setPaste(undefined)}
+              bind={(api) => (api ? apis.current.set(t.id, api) : apis.current.delete(t.id))}
+            />,
+            chatOk(t) && (
+              <Chat
+                key={`${t.id} chat`}
+                be={p.be}
+                id={t.id}
+                shown={here && view === 'chat'}
+                focus={focus && here && view === 'chat'}
+                busy={termTitle(t).busy}
+                draft={paste?.tab === t.id && view === 'chat' ? paste : undefined}
+                send={(text) => typeInto(t.id, text)}
+                stop={() => apis.current.get(t.id)?.send('\x1b')}
+                onTerminal={() => setView(t.id, 'term')}
+                onFocused={() => setFocus(false)}
+                onDrafted={() => setPaste(undefined)}
+              />
+            ),
+          ]
+        })}
     </div>
   )
 
+  const setView = (id: string, view: 'chat' | 'term') => {
+    setViews((v) => ({ ...v, [id]: view }))
+    setFocus(true)
+  }
+  const chatting = activeTerm && viewOf(activeTerm) === 'chat'
   const actions = activeTerm && (
-    <button class="icon" title={`Restart this ${activeTerm.kind === 'shell' ? 'terminal' : 'agent'}`} aria-label="Restart this tab" onClick={() => setRestart((r) => ({ tab: activeTerm.id, n: r.n + 1 }))}>
-      <Icon name="debug-restart" />
-    </button>
+    <>
+      {chatOk(activeTerm) && (
+        <button
+          class="icon"
+          title={chatting ? 'Show the terminal' : 'Show as a conversation'}
+          aria-label={chatting ? 'Show the terminal' : 'Show as a conversation'}
+          onClick={() => setView(activeTerm.id, chatting ? 'term' : 'chat')}
+        >
+          <Icon name={chatting ? 'terminal' : 'comment-discussion'} />
+        </button>
+      )}
+      <button class="icon" title={`Restart this ${activeTerm.kind === 'shell' ? 'terminal' : 'agent'}`} aria-label="Restart this tab" onClick={() => setRestart((r) => ({ tab: activeTerm.id, n: r.n + 1 }))}>
+        <Icon name="debug-restart" />
+      </button>
+    </>
   )
 
   return {

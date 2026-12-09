@@ -194,6 +194,11 @@ export interface Backend {
   termStart?(id: string, kind: TermKind, agent: string | undefined, cols: number, rows: number, resume?: string): Promise<{ agent?: string; fresh: boolean }>
   agentSessions?(): Promise<AgentSession[]>
   termList?(): Promise<TermTab[]>
+  /**
+   * Whole lines of a Claude Code tab's transcript from byte `from`, or its last `-from` bytes; null for other tabs.
+   * `id` names the conversation, which changes when /clear starts a new one.
+   */
+  agentLog?(id: string, from: number): Promise<{ id: string; size: number; next: number; text: string } | null>
   /** saves the order of this folder's tabs, the one they come back in */
   termOrder?(ids: string[]): Promise<void>
   termStop?(id?: string): Promise<void>
