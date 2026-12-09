@@ -4291,8 +4291,13 @@ button.spin .codicon {
   font-size: 11px;
 }
 
-.chat .ask > .secondary {
-  align-self: flex-start;
+.chat .ask-opts button.on {
+  border-color: var(--focus);
+}
+
+.chat .ask-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* pictures and videos an agent made */

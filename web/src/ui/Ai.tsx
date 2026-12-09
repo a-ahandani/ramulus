@@ -113,7 +113,7 @@ export function AgentTerminal(p: {
   onFocused: () => void
   onPasted: () => void
   /** hands over a way to type into the tab, for the chat view; undefined once the terminal is gone */
-  bind?: (api: { paste: (text: string) => void; send: (data: string) => void } | undefined) => void
+  bind?: (api: { paste: (text: string) => void; send: (data: string) => void; screen: () => string[] } | undefined) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<{ paste: (t: string) => void; focus: () => void; setTheme: () => void; restart: () => void } | undefined>(undefined)
@@ -275,7 +275,15 @@ export function AgentTerminal(p: {
             .catch(() => {})
         },
       }
-      latest.current.bind?.({ paste: (t) => xt.paste(t), send })
+      latest.current.bind?.({
+        paste: (t) => xt.paste(t),
+        send,
+        // the rows on show, so the chat can read a menu Claude Code draws only in the terminal
+        screen: () => {
+          const b = xt.buffer.active
+          return Array.from({ length: xt.rows }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '')
+        },
+      })
       if (latest.current.focus) {
         xt.focus()
         latest.current.onFocused()
