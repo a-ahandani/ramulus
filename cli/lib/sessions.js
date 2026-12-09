@@ -14,15 +14,16 @@ const HEAD_MAX = 1 << 20
 /** What each session file held when it was last read, by path, with the size and time it had then. */
 const cache = new Map()
 
-function readAt(file, pos, len) {
+function bytesAt(file, pos, len) {
   const fd = openSync(file, 'r')
   try {
     const buf = Buffer.alloc(len)
-    return buf.subarray(0, readSync(fd, buf, 0, len, pos)).toString('utf8')
+    return buf.subarray(0, readSync(fd, buf, 0, len, pos))
   } finally {
     closeSync(fd)
   }
 }
+const readAt = (file, pos, len) => bytesAt(file, pos, len).toString('utf8')
 
 // whole JSON lines only: a chunk that starts or ends inside a line drops that piece
 function lines(text, cutStart, cutEnd) {
@@ -137,10 +138,55 @@ function claudeRunning(base) {
   return live
 }
 
+const claudeBase = (env) => env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+// shortcut: Claude Code shortens very long folder names (past 200 characters) with a hash, which this does not; match it if that bites
+const claudeDir = (repo, env) => join(claudeBase(env), 'projects', repo.replace(/[^a-zA-Z0-9]/g, '-'))
+
+// the most one read of a transcript returns
+const LOG_MAX = 8 << 20
+
+// Claude Code notes the conversation a running one is in, which /clear and /resume change, in sessions/<pid>.json;
+// the pid and folder must match, since a crash leaves the file behind for another process to reuse its pid
+function claudeNow(repo, uuid, pid, env) {
+  try {
+    const o = pid ? JSON.parse(readFileSync(join(claudeBase(env), 'sessions', `${pid}.json`), 'utf8')) : undefined
+    if (o?.pid === pid && same(o.cwd, repo) && typeof o.sessionId === 'string' && /^[0-9a-f-]{36}$/i.test(o.sessionId)) return o.sessionId
+  } catch {}
+  return uuid
+}
+
+/**
+ * Whole lines of the Claude Code conversation in `repo` that a tab holds, from byte `from` of its transcript, or its
+ * last `-from` bytes; `next` is where the following read starts. A transcript shorter than `from` was rewritten, so it
+ * is read again. The conversation is `uuid`, or the one Claude Code says process `pid` moved to; `id` names it.
+ */
+export function agentLog(repo, uuid, from, env = process.env, pid) {
+  const id = claudeNow(repo, uuid, pid, env)
+  const file = join(claudeDir(repo, env), `${id}.jsonl`)
+  let size
+  try {
+    size = statSync(file).size
+  } catch {
+    return { id, size: 0, next: 0, text: '' }
+  }
+  const start = from < 0 ? Math.max(0, size + from) : from > size ? 0 : from
+  const buf = bytesAt(file, start, Math.min(LOG_MAX, size - start))
+  // a read of the last bytes begins inside a line
+  let head = 0
+  if (from < 0 && start > 0) {
+    const i = buf.indexOf(10)
+    head = i < 0 ? buf.length : i + 1
+  }
+  const end = buf.lastIndexOf(10) + 1
+  if (end > head) return { id, size, next: start + end, text: buf.toString('utf8', head, end) }
+  // no whole line yet; one longer than LOG_MAX is skipped, and the rest of it arrives as a piece that does not parse
+  return { id, size, next: buf.length === LOG_MAX ? start + LOG_MAX : start + head, text: '' }
+}
+
 // Claude Code keeps a folder's conversations in one directory named after the folder, and names each one as it goes.
 function claude(repo, env) {
-  const base = env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-  const dir = join(base, 'projects', repo.replace(/[^a-zA-Z0-9]/g, '-'))
+  const base = claudeBase(env)
+  const dir = claudeDir(repo, env)
   const running = claudeRunning(base)
   let names = []
   try {

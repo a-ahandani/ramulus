@@ -2893,12 +2893,12 @@ button.spin .codicon {
   max-height: 94vh;
 }
 
-.pr-view .md {
+:is(.pr-view, .chat) .md {
   overflow-wrap: anywhere;
   font-size: 14px;
 }
 
-.pr-view .md img {
+:is(.pr-view, .chat) .md img {
   max-width: 100%;
   max-height: 420px;
   height: auto;
@@ -2907,14 +2907,14 @@ button.spin .codicon {
   cursor: zoom-in;
 }
 
-.pr-view .md img.emoji {
+:is(.pr-view, .chat) .md img.emoji {
   height: 1.2em;
   vertical-align: text-bottom;
   border-radius: 0;
   cursor: auto;
 }
 
-.pr-view .md video {
+:is(.pr-view, .chat) .md video {
   display: block;
   max-width: 100%;
   max-height: 420px;
@@ -2922,7 +2922,7 @@ button.spin .codicon {
   background: #000;
 }
 
-.pr-view .md table {
+:is(.pr-view, .chat) .md table {
   display: block;
   max-width: 100%;
   margin: 0 0 12px;
@@ -2930,18 +2930,18 @@ button.spin .codicon {
   border-collapse: collapse;
 }
 
-.pr-view .md th,
-.pr-view .md td {
+:is(.pr-view, .chat) .md th,
+:is(.pr-view, .chat) .md td {
   padding: 4px 10px;
   border: 1px solid var(--line);
 }
 
-.pr-view .md li:has(> input) {
+:is(.pr-view, .chat) .md li:has(> input) {
   list-style: none;
   margin-left: -18px;
 }
 
-.pr-view .md li > input {
+:is(.pr-view, .chat) .md li > input {
   appearance: none;
   width: 13px;
   height: 13px;
@@ -2953,105 +2953,105 @@ button.spin .codicon {
   vertical-align: -2px;
 }
 
-.pr-view .md li > input:checked {
+:is(.pr-view, .chat) .md li > input:checked {
   border-color: var(--green);
   background: var(--green);
 }
 
-.pr-view .md li:has(> input) > p {
+:is(.pr-view, .chat) .md li:has(> input) > p {
   display: inline;
 }
 
-.pr-view .md .markdown-alert {
+:is(.pr-view, .chat) .md .markdown-alert {
   margin: 0 0 12px;
   padding: 2px 12px;
   border-left: 3px solid var(--link);
 }
 
-.pr-view .md .markdown-alert-title {
+:is(.pr-view, .chat) .md .markdown-alert-title {
   margin-bottom: 4px;
   font-weight: 600;
 }
 
-.pr-view .md .markdown-alert-warning,
-.pr-view .md .markdown-alert-caution {
+:is(.pr-view, .chat) .md .markdown-alert-warning,
+:is(.pr-view, .chat) .md .markdown-alert-caution {
   border-left-color: var(--orange);
 }
 
-.pr-view .md .pl-c {
+:is(.pr-view, .chat) .md .pl-c {
   color: var(--fg-2);
 }
 
-.pr-view .md .pl-k {
+:is(.pr-view, .chat) .md .pl-k {
   color: var(--orange);
 }
 
-.pr-view .md .pl-s,
-.pr-view .md .pl-pds {
+:is(.pr-view, .chat) .md .pl-s,
+:is(.pr-view, .chat) .md .pl-pds {
   color: var(--green);
 }
 
-.pr-view .md .pl-en,
-.pr-view .md .pl-e,
-.pr-view .md .pl-c1 {
+:is(.pr-view, .chat) .md .pl-en,
+:is(.pr-view, .chat) .md .pl-e,
+:is(.pr-view, .chat) .md .pl-c1 {
   color: var(--link);
 }
 
-.pr-view .md > :first-child {
+:is(.pr-view, .chat) .md > :first-child {
   margin-top: 0;
 }
 
-.pr-view .md > :last-child {
+:is(.pr-view, .chat) .md > :last-child {
   margin-bottom: 0;
 }
 
-.pr-view .md p,
-.pr-view .md ul,
-.pr-view .md ol {
+:is(.pr-view, .chat) .md p,
+:is(.pr-view, .chat) .md ul,
+:is(.pr-view, .chat) .md ol {
   margin: 0 0 12px;
 }
 
-.pr-view .md li + li {
+:is(.pr-view, .chat) .md li + li {
   margin-top: 4px;
 }
 
-.pr-view .md h1,
-.pr-view .md h2,
-.pr-view .md h3,
-.pr-view .md h4 {
+:is(.pr-view, .chat) .md h1,
+:is(.pr-view, .chat) .md h2,
+:is(.pr-view, .chat) .md h3,
+:is(.pr-view, .chat) .md h4 {
   margin: 20px 0 8px;
   font-size: 15px;
   font-weight: 600;
 }
 
-.pr-view .md h1,
-.pr-view .md h2 {
+:is(.pr-view, .chat) .md h1,
+:is(.pr-view, .chat) .md h2 {
   padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
   font-size: 17px;
 }
 
-.pr-view .md :not(pre) > code {
+:is(.pr-view, .chat) .md :not(pre) > code {
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--side);
 }
 
-.pr-view .md pre {
+:is(.pr-view, .chat) .md pre {
   overflow-x: auto;
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--side);
 }
 
-.pr-view .md blockquote {
+:is(.pr-view, .chat) .md blockquote {
   margin: 0 0 12px;
   padding-left: 12px;
   border-left: 3px solid var(--line);
   color: var(--fg-2);
 }
 
-.pr-view .md a {
+:is(.pr-view, .chat) .md a {
   color: var(--link);
 }
 
@@ -3519,4 +3519,222 @@ button.spin .codicon {
 
 .term-panes {
   padding-top: 4px;
+}
+
+/* A Claude Code tab as a conversation */
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.chat[hidden] {
+  display: none;
+}
+
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 24px 8px;
+}
+
+.chat-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.chat .msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat .msg.user {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--side);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat .said {
+  white-space: pre-wrap;
+}
+
+.chat a {
+  color: var(--link);
+}
+
+.chat img.zoomable {
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.chat .msg.note,
+.chat-empty {
+  color: var(--fg-2);
+  font-size: 12px;
+}
+
+.chat .msg.note pre,
+.chat .tool-body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.chat .msg.error,
+.chat-banner {
+  padding: 8px 12px;
+  border-left: 3px solid var(--orange);
+  border-radius: 4px;
+  background: var(--side);
+}
+
+.chat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat .msg.tool > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.chat .msg.tool > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat .msg.tool > summary:hover {
+  color: var(--fg);
+}
+
+.chat .msg.tool > summary b {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.chat .msg.tool > summary .line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.chat .msg.tool > summary .codicon-loading,
+.chat-working .codicon-loading {
+  animation: sb-spin 1.2s linear infinite;
+}
+
+.chat .msg.tool.failed > summary .codicon {
+  color: var(--red);
+}
+
+.chat .tool-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 2px 20px;
+  padding: 8px 10px;
+  max-height: 420px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--side);
+}
+
+.chat .tool-result {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.chat .tool-result.error pre {
+  color: var(--red);
+}
+
+.chat .tool-diff .del {
+  background: var(--diff-del-line);
+}
+
+.chat .tool-diff .ins {
+  background: var(--diff-ins-line);
+}
+
+.chat .todos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat .todos li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat .todos li.completed {
+  color: var(--fg-2);
+  text-decoration: line-through;
+}
+
+.chat .fold:not(.open) > :first-child {
+  max-height: 14em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.chat .fold-more {
+  margin-top: 4px;
+  padding: 0;
+  background: none;
+  color: var(--link);
+  font-size: 12px;
+}
+
+.chat-working {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-2);
+}
+
+.chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+  max-width: 908px;
+  margin: 0 auto;
+  padding: 8px 24px 14px;
+  box-sizing: border-box;
+}
+
+.chat-input textarea {
+  flex: 1;
+  resize: none;
+  padding: 7px 10px;
+  border-radius: 8px;
+  line-height: 1.5;
 }

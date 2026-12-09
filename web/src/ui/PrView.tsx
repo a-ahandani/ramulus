@@ -374,7 +374,7 @@ function Conversation({ talk }: { talk: PrConversation & { epoch: number } }) {
   )
 }
 
-function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null)
   useEffect(() => box.current?.showModal(), [])
   return (

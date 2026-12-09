@@ -1,6 +1,6 @@
 //! The agent conversations held in a folder that no tab has open: the ones a new tab can go back to.
 use crate::ai::find_bin;
-use crate::term::{clean_title, valid_session_id, Held};
+use crate::term::{clean_title, valid_session_id, valid_uuid, Held};
 use crate::{home, var, Env};
 use serde::Serialize;
 use serde_json::Value;
@@ -54,12 +54,16 @@ struct Info {
 type Cache = HashMap<PathBuf, (u64, i64, Option<Info>)>;
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
 
-fn read_at(file: &Path, pos: u64, len: u64) -> std::io::Result<String> {
+fn bytes_at(file: &Path, pos: u64, len: u64) -> std::io::Result<Vec<u8>> {
     let mut f = std::fs::File::open(file)?;
     f.seek(SeekFrom::Start(pos))?;
     let mut buf = Vec::new();
     f.take(len).read_to_end(&mut buf)?;
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok(buf)
+}
+
+fn read_at(file: &Path, pos: u64, len: u64) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&bytes_at(file, pos, len)?).into_owned())
 }
 
 /// Whole JSON lines only: a chunk that starts or ends inside a line drops that piece.
@@ -222,18 +226,98 @@ fn claude_running(base: &Path) -> Vec<String> {
     }
 }
 
-/// Claude Code keeps a folder's conversations in one directory named after the folder, and names each one as it goes.
-fn claude(repo: &str, env: &Env) -> Vec<AgentSession> {
-    let base = var(env, "CLAUDE_CONFIG_DIR")
+fn claude_base(env: &Env) -> PathBuf {
+    var(env, "CLAUDE_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".claude"));
+        .unwrap_or_else(|| home().join(".claude"))
+}
+
+/// shortcut: Claude Code shortens very long folder names (past 200 characters) with a hash, which this does not; match it if that bites
+fn claude_dir(repo: &str, env: &Env) -> PathBuf {
     // the way Claude Code (in JavaScript) names it: every UTF-16 unit that is not a letter or digit becomes a dash
     let name: String = repo
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c.to_string() } else { "-".repeat(c.len_utf16()) })
         .collect();
-    let dir = base.join("projects").join(name);
+    claude_base(env).join("projects").join(name)
+}
+
+/// The most one read of a transcript returns.
+const LOG_MAX: u64 = 8 << 20;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Log {
+    pub id: String,
+    pub size: u64,
+    pub next: u64,
+    pub text: String,
+}
+
+/// Claude Code notes the conversation a running one is in, which /clear and /resume change, in sessions/<pid>.json;
+/// the pid and folder must match, since a crash leaves the file behind for another process to reuse its pid.
+fn claude_now(repo: &str, uuid: &str, pid: Option<u32>, env: &Env) -> String {
+    let now = pid.and_then(|pid| {
+        let text = std::fs::read_to_string(claude_base(env).join("sessions").join(format!("{pid}.json"))).ok()?;
+        let o: Value = serde_json::from_str(&text).ok()?;
+        let id = o["sessionId"].as_str().filter(|id| valid_uuid(id))?;
+        (o["pid"].as_u64() == Some(pid as u64) && o["cwd"].as_str().is_some_and(|c| same(c, repo))).then(|| id.to_string())
+    });
+    now.unwrap_or_else(|| uuid.to_string())
+}
+
+/// Whole lines of the Claude Code conversation in `repo` that a tab holds, from byte `from` of its transcript, or its
+/// last `-from` bytes; `next` is where the following read starts. A transcript shorter than `from` was rewritten, so it
+/// is read again. The conversation is `uuid`, or the one Claude Code says process `pid` moved to; `id` names it.
+pub fn agent_log(repo: &str, uuid: &str, from: i64, env: &Env, pid: Option<u32>) -> Log {
+    let id = claude_now(repo, uuid, pid, env);
+    let file = claude_dir(repo, env).join(format!("{id}.jsonl"));
+    let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else {
+        return Log {
+            id,
+            size: 0,
+            next: 0,
+            text: String::new(),
+        };
+    };
+    let start = if from < 0 {
+        size.saturating_sub(from.unsigned_abs())
+    } else if from as u64 > size {
+        0
+    } else {
+        from as u64
+    };
+    let buf = bytes_at(&file, start, LOG_MAX.min(size - start)).unwrap_or_default();
+    // a read of the last bytes begins inside a line
+    let head = if from < 0 && start > 0 {
+        buf.iter().position(|b| *b == b'\n').map_or(buf.len(), |i| i + 1)
+    } else {
+        0
+    };
+    let end = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    if end > head {
+        let text = String::from_utf8_lossy(&buf[head..end]).into_owned();
+        return Log {
+            id,
+            size,
+            next: start + end as u64,
+            text,
+        };
+    }
+    // no whole line yet; one longer than LOG_MAX is skipped, and the rest of it arrives as a piece that does not parse
+    let next = start + if buf.len() as u64 == LOG_MAX { LOG_MAX } else { head as u64 };
+    Log {
+        id,
+        size,
+        next,
+        text: String::new(),
+    }
+}
+
+/// Claude Code keeps a folder's conversations in one directory named after the folder, and names each one as it goes.
+fn claude(repo: &str, env: &Env) -> Vec<AgentSession> {
+    let base = claude_base(env);
+    let dir = claude_dir(repo, env);
     let running = claude_running(&base);
     let files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .into_iter()

@@ -6,7 +6,7 @@ import { basename, dirname, extname, join, normalize, resolve } from 'node:path'
 import * as ai from './ai.js'
 import * as git from './git.js'
 import { changePullRequest, ciRuns, mergePullRequest, prConversation, pullRequest, pullRequests } from './prs.js'
-import { agentSessions } from './sessions.js'
+import { agentLog, agentSessions } from './sessions.js'
 import { createTerminals } from './term.js'
 import { WebSocketServer } from 'ws'
 
@@ -141,6 +141,10 @@ export function createServer({ dir, root = dir, uiDir, token, stateFile = STATE 
     termList: (repo) => terms.list(repo),
     termOrder: (repo, b) => terms.order(repo, [b.ids ?? []].flat().map(termId)),
     agentSessions: (repo) => agentSessions(repo, terms.held(repo)),
+    agentLog: (repo, b) => {
+      const tab = terms.claudeTab(repo, termId(b.id))
+      return tab ? agentLog(repo, tab.uuid, Number.isSafeInteger(b.from) ? b.from : 0, process.env, tab.pid) : null
+    },
     termStop: (repo, b) => terms.stop(repo, b.all ? undefined : termId(b.id)),
     aiAsk: async (repo, b, res) => {
       await needAi()
