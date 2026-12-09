@@ -49,7 +49,7 @@ export function useAgentPanel(p: {
   const [views, setViews] = useState<Record<string, 'chat' | 'term'>>({})
   const chatOk = (t: TermTab) => t.kind === 'agent' && t.agent === 'claude' && !!p.be.agentLog
   const viewOf = (t: TermTab) => (chatOk(t) ? (views[t.id] ?? 'chat') : 'term')
-  const apis = useRef(new Map<string, { paste: (text: string) => void; send: (data: string) => void }>())
+  const apis = useRef(new Map<string, { paste: (text: string) => void; send: (data: string) => void; screen: () => string[] }>())
   const typeInto = (id: string, text: string) => {
     const api = apis.current.get(id)
     if (!api) return false
@@ -350,6 +350,7 @@ export function useAgentPanel(p: {
                 draft={paste?.tab === t.id && view === 'chat' ? paste : undefined}
                 send={(text) => typeInto(t.id, text)}
                 keys={(d) => apis.current.get(t.id)?.send(d)}
+                screen={() => apis.current.get(t.id)?.screen() ?? []}
                 openFile={p.openFile}
                 onTerminal={() => setView(t.id, 'term')}
                 onFocused={() => setFocus(false)}

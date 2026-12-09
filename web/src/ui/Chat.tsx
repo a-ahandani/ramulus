@@ -839,34 +839,143 @@ function TurnEnd({ turn }: { turn: Item[] }) {
   )
 }
 
-// a question Claude Code asks with its menu: the choices, typed in as their numbers, or answered in the terminal
+type Answer = { picked: number[]; other: string }
+const typed = (a: Answer) => a.other.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
+
+/** The key presses, one per entry, that answer Claude Code's question menu; checked by hand against Claude Code 2.1.340. */
+export function askKeys(qs: { options?: unknown; multiSelect?: unknown }[], answers: Answer[]): string[] {
+  const keys: string[] = []
+  qs.forEach((q, i) => {
+    const n = Array.isArray(q.options) ? q.options.length : 0
+    const text = typed(answers[i])
+    // the menu adds "Type something else" after the options: its number opens a text field
+    if (q.multiSelect !== true) keys.push(...(text ? [String(n + 1), text, '\r'] : [String(answers[i].picked[0] + 1)]))
+    else {
+      keys.push(...answers[i].picked.map((p) => String(p + 1)))
+      // Enter after typed text moves to Next, so a second one leaves; otherwise → leaves the tab, or reaches Submit when it is the only question
+      keys.push(...(text ? [String(n + 1), text, '\r', '\r'] : qs.length > 1 ? ['\x1b[C'] : ['\x1b[C', '\r']))
+    }
+  })
+  // several questions end on a review tab whose first choice is Submit answers
+  if (qs.length > 1) keys.push('1')
+  return keys
+}
+
+type Prompt = { question: string; options: { key: string; label: string }[] }
+const OPTION = /^(\s*)(?:❯\s*)?(\d)\.\s+(.*\S)/
+
+/** The numbered menu at the foot of the terminal, such as Claude Code's "Do you want to proceed?"; its options vary by tool and settings. */
+export function promptIn(screen: string[]): Prompt | undefined {
+  const last = screen.findLastIndex((l) => OPTION.test(l))
+  // the question sits just above the options; a numbered list further up is something else
+  const q = screen.slice(0, last).findLastIndex((l) => l.trim().endsWith('?') && !OPTION.test(l))
+  if (last < 0 || q < 0 || last - q > 12) return
+  const options: Prompt['options'] = []
+  let indent = 0
+  for (const l of screen.slice(q + 1)) {
+    const m = OPTION.exec(l)
+    if (m) {
+      options.push({ key: m[2], label: m[3] })
+      indent = m[1].length
+    } else if (options.length && l.trim() && l.search(/\S/) > indent + 2) options[options.length - 1].label += ' ' + l.trim()
+    // a wrapped label is indented past its number; the hint line under the menu is not
+    else if (options.length) break
+  }
+  return options.length ? { question: screen[q].trim(), options } : undefined
+}
+
+// a permission menu read off the terminal, answered by its option's number
+function Permission({ prompt, onTerminal }: { prompt: Prompt; onTerminal: () => void }) {
+  const a = useContext(ActsContext)
+  const [sent, setSent] = useState(false)
+  return (
+    <div class="ask">
+      <div class="ask-eyebrow">Claude Code needs your permission</div>
+      <div class="ask-q">
+        <p>{prompt.question}</p>
+        <div class="ask-opts">
+          {prompt.options.map((o) => (
+            <button key={o.key} disabled={sent} onClick={() => (setSent(true), a.keys(o.key))}>
+              <b>{o.label}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div class="ask-actions">
+        <button class="secondary" onClick={onTerminal}>
+          Answer in the terminal
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// a question Claude Code asks with its menu, answered here by typing the menu's keys into the terminal
 function Question({ t }: { t: Tool }) {
   const a = useContext(ActsContext)
   const qs: any[] = Array.isArray(t.input.questions) ? t.input.questions : []
-  // Claude Code asks several one at a time, so a number typed in would answer the one it shows
-  const one = qs.length === 1
+  const [answers, setAnswers] = useState<Answer[]>(() => qs.map(() => ({ picked: [], other: '' })))
+  const [sent, setSent] = useState(false)
+  const set = (qi: number, f: (x: Answer) => Answer) => setAnswers((all) => all.map((x, i) => (i === qi ? f(x) : x)))
+  const submit = async (final: Answer[]) => {
+    setSent(true)
+    // the menu drops keys that come faster than it redraws
+    for (const k of askKeys(qs, final)) {
+      a.keys(k)
+      await new Promise((r) => setTimeout(r, 150))
+    }
+  }
+  const ready = answers.every((x) => x.picked.length > 0 || typed(x) !== '')
+  // a lone single-choice question needs no Send: the click is the answer
+  const instant = qs.length === 1 && qs[0]?.multiSelect !== true
+  const pick = (qi: number, i: number, multi: boolean) => {
+    if (instant) return void submit([{ picked: [i], other: '' }])
+    set(qi, (x) => (multi ? { ...x, picked: x.picked.includes(i) ? x.picked.filter((p) => p !== i) : [...x.picked, i] } : { picked: [i], other: '' }))
+  }
   return (
     <div class="ask">
       <div class="ask-eyebrow">Your input is needed</div>
-      {qs.map((q, qi) => (
-        <div key={qi} class="ask-q">
-          {q?.header && <div class="ask-head">{str(q.header)}</div>}
-          <p>{str(q?.question)}</p>
-          <div class="ask-opts">
-            {(Array.isArray(q?.options) ? q.options : []).map((o: any, i: number) => (
-              <button key={i} disabled={!one || q.multiSelect === true} onClick={() => a.keys(String(i + 1))}>
-                <b>{str(o?.label)}</b>
-                {o?.description && <span>{str(o.description)}</span>}
-              </button>
-            ))}
+      {qs.map((q, qi) => {
+        const multi = q?.multiSelect === true
+        return (
+          <div key={qi} class="ask-q" role="group" aria-label={str(q?.header) || str(q?.question)}>
+            {q?.header && <div class="ask-head">{str(q.header)}</div>}
+            <p>{str(q?.question)}</p>
+            <div class="ask-opts">
+              {(Array.isArray(q?.options) ? q.options : []).map((o: any, i: number) => (
+                <button key={i} class={answers[qi].picked.includes(i) ? 'on' : ''} aria-pressed={answers[qi].picked.includes(i)} disabled={sent} onClick={() => pick(qi, i, multi)}>
+                  <b>{str(o?.label)}</b>
+                  {o?.description && <span>{str(o.description)}</span>}
+                </button>
+              ))}
+              <input
+                value={answers[qi].other}
+                disabled={sent}
+                placeholder={multi ? 'Something else (optional)' : 'Something else'}
+                aria-label="Something else"
+                onInput={(e) => {
+                  const other = e.currentTarget.value
+                  set(qi, (x) => ({ picked: multi || !other.trim() ? x.picked : [], other }))
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && ready && !sent) submit(answers)
+                }}
+              />
+            </div>
+            {multi && <div class="ask-note">Pick as many as you like.</div>}
           </div>
-          {one && q?.multiSelect === true && <div class="ask-note">This one takes several answers: pick them in the terminal.</div>}
-        </div>
-      ))}
-      {!one && <div class="ask-note">Claude Code asks these one at a time: answer them in the terminal.</div>}
-      <button class="secondary" onClick={a.terminal}>
-        Answer in the terminal
-      </button>
+        )
+      })}
+      <div class="ask-actions">
+        {(!instant || typed(answers[0]) !== '') && (
+          <button disabled={!ready || sent} onClick={() => submit(answers)}>
+            {sent ? 'Sending…' : 'Send answers'}
+          </button>
+        )}
+        <button class="secondary" onClick={a.terminal}>
+          Answer in the terminal
+        </button>
+      </div>
     </div>
   )
 }
@@ -984,6 +1093,8 @@ export function Chat(p: {
   send: (text: string) => boolean
   /** sends keys to Claude Code as they are, such as Escape to stop */
   keys: (data: string) => void
+  /** the terminal rows on show, where Claude Code draws its permission menu */
+  screen: () => string[]
   /** opens one of the folder's files in the app */
   openFile: (path: string) => void
   onTerminal: () => void
@@ -1179,6 +1290,19 @@ export function Chat(p: {
   const live = p.busy ? doing(turn) : undefined
   const todo = p.busy ? todosIn(turn) : undefined
   const asking = !p.busy && !!last && isTool(last) && !last.result && !asks(last)
+  // the terminal draws its menu a moment after the transcript names the tool, and nothing tells the chat when
+  const [prompt, setPrompt] = useState<Prompt>()
+  useEffect(() => {
+    if (!asking) return setPrompt(undefined)
+    const read = () =>
+      setPrompt((was) => {
+        const now = promptIn(latest.current.screen())
+        return JSON.stringify(now) === JSON.stringify(was) ? was : now
+      })
+    read()
+    const t = setInterval(read, 500)
+    return () => clearInterval(t)
+  }, [asking])
 
   return (
     <ActsContext.Provider value={acts}>
@@ -1251,7 +1375,8 @@ export function Chat(p: {
                 {todo && <TodoRing todo={todo} />}
               </div>
             )}
-            {asking && (
+            {asking && prompt && <Permission key={JSON.stringify(prompt)} prompt={prompt} onTerminal={p.onTerminal} />}
+            {asking && !prompt && (
               <div class="chat-banner">
                 Claude Code may be asking you something in the terminal.
                 <button class="secondary" onClick={p.onTerminal}>

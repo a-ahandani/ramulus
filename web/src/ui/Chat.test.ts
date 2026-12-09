@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { NO_TALK, addLines, blocks, diffStat, doing, due, editLines, fileIn, mediaAt, mediaPaths, modelName, resetAt, span, stepsLine, todosIn, toolKind, toolLine, type Item } from './Chat'
+import { NO_TALK, addLines, askKeys, blocks, promptIn, diffStat, doing, due, editLines, fileIn, mediaAt, mediaPaths, modelName, resetAt, span, stepsLine, todosIn, toolKind, toolLine, type Item } from './Chat'
 import { fileMatches, slashMatches } from './ChatInput'
 
 const lines = (...os: object[]) => os.map((o) => JSON.stringify(o)).join('\n') + '\n'
@@ -437,5 +437,63 @@ describe('fileMatches', () => {
   it('puts files whose name starts with what was typed first', () => {
     expect(fileMatches(['src/chat.ts', 'docs/achat.md', 'src/x.ts'], 'chat')).toEqual(['src/chat.ts', 'docs/achat.md'])
     expect(fileMatches(['a', 'b', 'c'], '', 2)).toEqual(['a', 'b'])
+  })
+})
+
+// each sequence here answered a real Claude Code 2.1.340 menu by hand
+describe('askKeys', () => {
+  const one = { options: ['Red', 'Blue'] }
+  const many = { options: ['Cheese', 'Ham', 'Olives'], multiSelect: true }
+  const a = (picked: number[], other = '') => ({ picked, other })
+
+  it('answers a lone question without a review tab', () => {
+    expect(askKeys([one], [a([1])])).toEqual(['2'])
+    expect(askKeys([one], [a([], 'Teal')])).toEqual(['3', 'Teal', '\r'])
+    expect(askKeys([many], [a([0, 2])])).toEqual(['1', '3', '\x1b[C', '\r'])
+    expect(askKeys([many], [a([], 'Pickles')])).toEqual(['4', 'Pickles', '\r', '\r'])
+  })
+
+  it('answers several questions, then submits on the review tab', () => {
+    expect(askKeys([one, many], [a([], 'Green, but pale'), a([1])])).toEqual(['3', 'Green, but pale', '\r', '2', '\x1b[C', '1'])
+    expect(askKeys([one, many], [a([0]), a([0, 2], 'Pickles')])).toEqual(['1', '1', '3', '4', 'Pickles', '\r', '\r', '1'])
+  })
+
+  it('keeps typed text from pressing keys of its own', () => {
+    expect(askKeys([one], [a([], ' a\nb\x1b[C ')])).toEqual(['3', 'a b [C', '\r'])
+  })
+})
+
+// screens copied from a real Claude Code 2.1.340
+describe('promptIn', () => {
+  it('reads the options it shows, which skip numbers when one is hidden', () => {
+    const screen = [
+      '⏺ Writing "hi" into perm-b.txt',
+      ' Bash command',
+      ' echo hi > perm-b.txt',
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   3. Yes, and switch to auto mode · auto mode handles these prompts for you',
+      '   4. No',
+      ' Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel',
+      '',
+    ]
+    expect(promptIn(screen)).toEqual({
+      question: 'Do you want to proceed?',
+      options: [
+        { key: '1', label: 'Yes' },
+        { key: '3', label: 'Yes, and switch to auto mode · auto mode handles these prompts for you' },
+        { key: '4', label: 'No' },
+      ],
+    })
+  })
+
+  it('joins a label the terminal wrapped', () => {
+    const screen = [' Do you want to create perm-d.txt?', ' ❯ 1. Yes', '   2. Yes, and switch to accept edits (auto-approve file edits and', '      common file commands) for this session', '   3. No', ' Tab to amend']
+    expect(promptIn(screen)?.options[1].label).toBe('Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session')
+  })
+
+  it('ignores a numbered list with no question just above it', () => {
+    expect(promptIn(['⏺ Want a plan?', ...Array(12).fill(''), '  1. Read the code', '  2. Fix it'])).toBeUndefined()
+    expect(promptIn(['❯ ', '  ⏵⏵ auto mode on'])).toBeUndefined()
   })
 })
