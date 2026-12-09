@@ -151,6 +151,11 @@ export function httpBackend(base: string, token: string, repo?: string): Backend
     agentSessions: () => call('agentSessions'),
     termList: () => call('termList'),
     agentLog: (id, from) => call('agentLog', { id, from }),
+    agentCommands: () => call('agentCommands'),
+    agentMedia: async (path) => {
+      const res = await fetch(`${base}/api/agentMedia`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ramulus-token': token }, body: JSON.stringify({ repo, path }) })
+      return res.ok ? res.blob() : null
+    },
     termOrder: (ids) => call('termOrder', { ids }),
     termStop: (id) => call('termStop', id ? { id } : { all: true }),
     termAttach: (id, onData, onExit) => (terms ??= termSocket(base, token)).attach(repo, id, onData, onExit),

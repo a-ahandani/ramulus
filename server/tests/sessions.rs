@@ -243,3 +243,66 @@ fn reads_whole_new_lines_of_a_transcript_its_tail_and_again_after_a_rewrite() {
     note(4242, s(&root.join("other")));
     assert_eq!(agent_log(&at, C1, 0, &env, Some(4242)).id, C1);
 }
+
+#[test]
+fn lists_the_folders_the_persons_and_turned_on_plugins_skills_and_commands() {
+    use ramulus::sessions::{agent_commands, Slash};
+    let base = tmp("ramulus-cmds-");
+    let at = base.join("repo");
+    let claude = base.join("claude");
+    let env: ramulus::Env = [("CLAUDE_CONFIG_DIR".to_string(), s(&claude).to_string())].into();
+    let put = |path: &Path, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    put(&at.join(".claude/commands/ship.md"), "---\ndescription: 'Ship it'\n---\nbody");
+    put(&claude.join("skills/b/SKILL.md"), "---\nname: b-skill\ndescription: >\n  Folded\n  text\nother: 1\n---\n");
+    put(&claude.join("skills/a/SKILL.md"), "no front matter");
+    put(&claude.join("commands/fix.md"), "---\r\ndescription: \"Fix it\"\r\n---\r\n");
+    put(&claude.join("commands/notes.txt"), "");
+    put(
+        &claude.join("settings.json"),
+        &json!({ "enabledPlugins": { "zed@m": true, "off@m": false, "pony@m": true } }).to_string(),
+    );
+    let plugin = |name: &str| json!([{ "installPath": s(&base.join(name)) }]);
+    put(
+        &claude.join("plugins/installed_plugins.json"),
+        &json!({ "plugins": { "pony@m": plugin("pony"), "off@m": plugin("off") } }).to_string(),
+    );
+    put(&base.join("pony/skills/review/SKILL.md"), "---\nname: pony-review\ndescription: Review\n---\n");
+    put(&base.join("off/skills/x/SKILL.md"), "---\nname: x\n---\n");
+    put(&base.join("pony/SKILL.md"), "one skill");
+    let c = |name: &str, description: &str, from| Slash {
+        name: name.to_string(),
+        description: description.to_string(),
+        from,
+    };
+    assert_eq!(
+        agent_commands(s(&at), &env),
+        vec![
+            c("ship", "Ship it", "project"),
+            c("a", "", "user"),
+            c("b-skill", "Folded text", "user"),
+            c("fix", "Fix it", "user"),
+            c("pony:pony-review", "Review", "plugin"),
+            c("pony:pony", "", "plugin")
+        ]
+    );
+}
+
+#[test]
+fn gives_pictures_and_videos_in_the_folder_or_at_a_full_path_and_nothing_else() {
+    use ramulus::sessions::agent_media;
+    let root = tmp("ramulus-media-");
+    let at = root.join("media");
+    std::fs::create_dir_all(at.join("out")).unwrap();
+    std::fs::write(at.join("out/chart.PNG"), "png").unwrap();
+    std::fs::write(root.join("clip.mp4"), "mp4").unwrap();
+    std::fs::write(at.join("notes.txt"), "txt").unwrap();
+    let a = s(&at);
+    assert_eq!(agent_media(a, "out/chart.PNG"), Some(("image/png", b"png".to_vec())));
+    assert_eq!(agent_media(a, s(&root.join("clip.mp4"))), Some(("video/mp4", b"mp4".to_vec())));
+    assert_eq!(agent_media(a, "notes.txt"), None);
+    assert_eq!(agent_media(a, "gone.png"), None);
+    assert_eq!(agent_media(a, "out.png"), None);
+}

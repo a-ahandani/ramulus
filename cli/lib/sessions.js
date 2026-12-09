@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { findBin } from './ai.js'
 import { SESSION_ID, cleanTitle } from './term.js'
 
@@ -181,6 +181,101 @@ export function agentLog(repo, uuid, from, env = process.env, pid) {
   if (end > head) return { id, size, next: start + end, text: buf.toString('utf8', head, end) }
   // no whole line yet; one longer than LOG_MAX is skipped, and the rest of it arrives as a piece that does not parse
   return { id, size, next: buf.length === LOG_MAX ? start + LOG_MAX : start + head, text: '' }
+}
+
+// the pictures and videos a chat shows of what an agent made
+const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' }
+const MEDIA_MAX = 100 << 20
+
+/**
+ * The picture or video at `path`, absolute or in `repo`, as [type, bytes]; undefined for other files. Any folder will do,
+ * since whoever holds the token can already run a shell in a tab.
+ */
+export function agentMedia(repo, path) {
+  const type = typeof path === 'string' && MEDIA[extname(path).toLowerCase()]
+  if (!type) return undefined
+  const file = resolve(repo, path)
+  try {
+    const st = statSync(file)
+    return st.isFile() && st.size <= MEDIA_MAX ? [type, readFileSync(file)] : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// the name and description in a skill's or command's front matter, the YAML between its first two --- lines
+function front(file) {
+  let text
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
+  const lines = m ? m[1].split(/\r?\n/) : []
+  const get = (k) => {
+    const i = lines.findIndex((l) => l.startsWith(`${k}:`))
+    if (i < 0) return ''
+    let v = lines[i].slice(k.length + 1).trim()
+    // a folded or literal block: the indented lines below
+    if (/^[>|][-+]?$/.test(v)) {
+      const block = []
+      for (const l of lines.slice(i + 1)) {
+        if (!/^\s/.test(l)) break
+        block.push(l.trim())
+      }
+      v = block.join(' ')
+    }
+    return v.trim().replace(/^(['"])(.*)\1$/, '$2')
+  }
+  return { name: get('name'), description: get('description') }
+}
+
+/**
+ * The skills and commands a Claude Code tab in `repo` can run with /: the folder's, the person's, and those of the
+ * plugins they turned on, as Claude Code finds them.
+ */
+export function agentCommands(repo, env = process.env) {
+  const base = claudeBase(env)
+  const out = []
+  const add = (dir, prefix, from) => {
+    for (const kind of ['skills', 'commands']) {
+      let names
+      try {
+        names = readdirSync(join(dir, kind)).sort()
+      } catch {
+        continue
+      }
+      // shortcut: commands in subfolders are left out; list them as Claude Code names them if people keep commands that way
+      for (const n of names) {
+        if (kind === 'commands' && !n.endsWith('.md')) continue
+        const f = front(kind === 'skills' ? join(dir, kind, n, 'SKILL.md') : join(dir, kind, n))
+        if (f) out.push({ name: prefix + (kind === 'commands' ? n.slice(0, -3) : f.name || n), description: f.description, from })
+      }
+    }
+  }
+  add(join(repo, '.claude'), '', 'project')
+  add(base, '', 'user')
+  const json = (file) => {
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      return undefined
+    }
+  }
+  const installed = json(join(base, 'plugins', 'installed_plugins.json'))?.plugins
+  // shortcut: plugins turned on in a folder's own settings are left out
+  const enabled = json(join(base, 'settings.json'))?.enabledPlugins ?? {}
+  for (const key of Object.keys(enabled).sort()) {
+    const at = enabled[key] === true && installed?.[key]?.[0]?.installPath
+    if (typeof at !== 'string') continue
+    const plugin = key.split('@')[0]
+    add(at, `${plugin}:`, 'plugin')
+    // a plugin that is one skill keeps it at its top
+    const f = front(join(at, 'SKILL.md'))
+    if (f) out.push({ name: `${plugin}:${f.name || plugin}`, description: f.description, from: 'plugin' })
+  }
+  return out
 }
 
 // Claude Code keeps a folder's conversations in one directory named after the folder, and names each one as it goes.

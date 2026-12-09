@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { agentLog, agentSessions } from '../lib/sessions.js'
+import { agentCommands, agentLog, agentMedia, agentSessions } from '../lib/sessions.js'
 import { claudeBusy, createTerminals } from '../lib/term.js'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ramulus-sessions-')))
@@ -162,5 +162,51 @@ describe('agentLog', () => {
     assert.equal(agentLog(at, C1, 0, env, 4242).id, C1)
     note(4242, join(root, 'other'))
     assert.equal(agentLog(at, C1, 0, env, 4242).id, C1)
+  })
+})
+
+describe('agentCommands', () => {
+  it("lists the folder's, the person's and turned-on plugins' skills and commands, with their descriptions", () => {
+    const base = join(root, 'cmds')
+    const at = join(base, 'repo')
+    const e = { CLAUDE_CONFIG_DIR: join(base, 'claude') }
+    const put = (path, text) => {
+      mkdirSync(join(path, '..'), { recursive: true })
+      writeFileSync(path, text)
+    }
+    put(join(at, '.claude', 'commands', 'ship.md'), "---\ndescription: 'Ship it'\n---\nbody")
+    put(join(e.CLAUDE_CONFIG_DIR, 'skills', 'b', 'SKILL.md'), '---\nname: b-skill\ndescription: >\n  Folded\n  text\nother: 1\n---\n')
+    put(join(e.CLAUDE_CONFIG_DIR, 'skills', 'a', 'SKILL.md'), 'no front matter')
+    put(join(e.CLAUDE_CONFIG_DIR, 'commands', 'fix.md'), '---\r\ndescription: "Fix it"\r\n---\r\n')
+    put(join(e.CLAUDE_CONFIG_DIR, 'commands', 'notes.txt'), '')
+    put(join(e.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ enabledPlugins: { 'zed@m': true, 'off@m': false, 'pony@m': true } }))
+    const plugin = (name) => ({ installPath: join(base, name) })
+    put(join(e.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'pony@m': [plugin('pony')], 'off@m': [plugin('off')] } }))
+    put(join(base, 'pony', 'skills', 'review', 'SKILL.md'), '---\nname: pony-review\ndescription: Review\n---\n')
+    put(join(base, 'off', 'skills', 'x', 'SKILL.md'), '---\nname: x\n---\n')
+    put(join(base, 'pony', 'SKILL.md'), 'one skill')
+    assert.deepEqual(agentCommands(at, e), [
+      { name: 'ship', description: 'Ship it', from: 'project' },
+      { name: 'a', description: '', from: 'user' },
+      { name: 'b-skill', description: 'Folded text', from: 'user' },
+      { name: 'fix', description: 'Fix it', from: 'user' },
+      { name: 'pony:pony-review', description: 'Review', from: 'plugin' },
+      { name: 'pony:pony', description: '', from: 'plugin' },
+    ])
+  })
+})
+
+describe('agentMedia', () => {
+  it('gives pictures and videos in the folder or at a full path, and nothing else', () => {
+    const at = join(root, 'media')
+    mkdirSync(join(at, 'out'), { recursive: true })
+    writeFileSync(join(at, 'out', 'chart.PNG'), 'png')
+    writeFileSync(join(root, 'clip.mp4'), 'mp4')
+    writeFileSync(join(at, 'notes.txt'), 'txt')
+    assert.deepEqual(agentMedia(at, 'out/chart.PNG'), ['image/png', Buffer.from('png')])
+    assert.deepEqual(agentMedia(at, join(root, 'clip.mp4')), ['video/mp4', Buffer.from('mp4')])
+    assert.equal(agentMedia(at, 'notes.txt'), undefined)
+    assert.equal(agentMedia(at, 'gone.png'), undefined)
+    assert.equal(agentMedia(at, 'out.png'), undefined)
   })
 })

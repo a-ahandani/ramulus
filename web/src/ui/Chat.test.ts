@@ -1,55 +1,253 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { addLines, due, resetAt, toolLine } from './Chat'
+import { NO_TALK, addLines, blocks, diffStat, doing, due, editLines, fileIn, mediaAt, mediaPaths, modelName, resetAt, span, stepsLine, todosIn, toolKind, toolLine, type Item } from './Chat'
+import { fileMatches, slashMatches } from './ChatInput'
 
 const lines = (...os: object[]) => os.map((o) => JSON.stringify(o)).join('\n') + '\n'
-const user = (uuid: string, content: unknown, more = {}) => ({ type: 'user', uuid, message: { role: 'user', content }, ...more })
-const reply = (uuid: string, content: unknown[], more = {}) => ({ type: 'assistant', uuid, timestamp: '2026-11-27T19:34:17.664Z', message: { role: 'assistant', content }, ...more })
+const user = (uuid: string, content: unknown, more = {}) => ({
+  type: 'user',
+  uuid,
+  message: { role: 'user', content },
+  ...more,
+})
+const reply = (uuid: string, content: unknown[], more = {}) => ({
+  type: 'assistant',
+  uuid,
+  timestamp: '2026-11-27T19:34:17.664Z',
+  message: { role: 'assistant', content },
+  ...more,
+})
 
 describe('addLines', () => {
   it('reads what was said and done, and attaches each tool result to its call', () => {
-    const png = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
-    const items = addLines(
-      [],
+    const png = {
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: 'AAAA' },
+    }
+    const talk = addLines(
+      NO_TALK,
       lines(
         user('u1', [{ type: 'text', text: 'fix https://x.dev/a' }, png]),
         user('m1', 'context for the model', { isMeta: true }),
-        reply('a1', [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'On it.' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test\nmore' } }]),
-        reply('s1', [{ type: 'text', text: 'a subagent' }], { isSidechain: true }),
+        reply('a1', [
+          { type: 'thinking', thinking: '' },
+          { type: 'text', text: 'On it.' },
+          {
+            type: 'tool_use',
+            id: 't1',
+            name: 'Bash',
+            input: { command: 'npm test\nmore' },
+          },
+        ]),
+        reply('s1', [{ type: 'text', text: 'a subagent' }], {
+          isSidechain: true,
+        }),
         user('u2', '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>'),
         user('u3', '<local-command-caveat>Caveat</local-command-caveat>'),
       ) + '{"broken',
     )
+    const items = talk.items
     expect(items.map((i) => [i.kind, i.key])).toEqual([
       ['user', 'u1'],
       ['text', 'a1:1'],
       ['tool', 'a1:2'],
       ['user', 'u2'],
     ])
-    expect(items[0]).toMatchObject({ text: 'fix https://x.dev/a', images: ['data:image/png;base64,AAAA'] })
+    expect(items[0]).toMatchObject({
+      text: 'fix https://x.dev/a',
+      images: ['data:image/png;base64,AAAA'],
+    })
     expect(items[3]).toMatchObject({ text: '/model opus' })
     expect(items[2]).not.toHaveProperty('result')
 
-    const next = addLines(items, lines(user('r1', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }], is_error: true }])))
+    const later = addLines(
+      talk,
+      lines(
+        user('r1', [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            content: [{ type: 'text', text: 'ok' }],
+            is_error: true,
+          },
+        ]),
+      ),
+    )
+    const next = later.items
     // the earlier list stays as it was, so a memoized row redraws only when it changed
     expect(items[2]).not.toHaveProperty('result')
-    expect(next[2]).toMatchObject({ kind: 'tool', result: { text: 'ok', images: [], error: true } })
+    expect(next[2]).toMatchObject({
+      kind: 'tool',
+      result: { text: 'ok', images: [], error: true },
+    })
     expect(next[0]).toBe(items[0])
-    expect(addLines(next, '')).toBe(next)
+    expect(addLines(later, '')).toBe(later)
   })
 
   it('tells a usage limit from other errors', () => {
-    const items = addLines(
-      [],
+    const { items } = addLines(
+      NO_TALK,
       lines(
-        reply('e1', [{ type: 'text', text: 'API Error: 500' }], { isApiErrorMessage: true }),
-        reply('e2', [{ type: 'text', text: "You've hit your 5-hour limit · resets 4:50pm (America/Vancouver)" }], { isApiErrorMessage: true }),
+        reply('e1', [{ type: 'text', text: 'API Error: 500' }], {
+          isApiErrorMessage: true,
+        }),
+        reply(
+          'e2',
+          [
+            {
+              type: 'text',
+              text: "You've hit your 5-hour limit · resets 4:50pm (America/Vancouver)",
+            },
+          ],
+          { isApiErrorMessage: true },
+        ),
         user('i1', [{ type: 'text', text: '[Request interrupted by user]' }]),
         { type: 'system', subtype: 'compact_boundary', uuid: 'c1' },
       ),
     )
     expect(items.map((i) => i.kind)).toEqual(['error', 'limit', 'note', 'note'])
-    expect(items[1]).toMatchObject({ time: Date.parse('2026-11-27T19:34:17.664Z') })
+    expect(items[1]).toMatchObject({
+      at: Date.parse('2026-11-27T19:34:17.664Z'),
+    })
+  })
+
+  it("keeps the latest reply's model, effort and context, a model picked since, and the cost so far", () => {
+    const usage = {
+      input_tokens: 10,
+      cache_creation_input_tokens: 200,
+      cache_read_input_tokens: 3000,
+      output_tokens: 99,
+    }
+    const talk = addLines(
+      NO_TALK,
+      lines(
+        reply('a1', [{ type: 'text', text: 'hi' }], {
+          effort: 'high',
+          message: {
+            role: 'assistant',
+            model: 'claude-opus-5-5',
+            usage,
+            content: [],
+          },
+        }),
+        reply('e1', [{ type: 'text', text: 'API Error: 500' }], {
+          isApiErrorMessage: true,
+          message: { role: 'assistant', model: '<synthetic>', content: [] },
+        }),
+        reply('n1', [], {
+          message: {
+            role: 'assistant',
+            model: '<synthetic>',
+            usage: { input_tokens: 0 },
+            content: [{ type: 'text', text: 'No response requested.' }],
+          },
+        }),
+        { type: 'cost-state', totalCostUSD: 1.5 },
+      ),
+    )
+    expect(talk).toMatchObject({
+      model: 'Opus 5.5',
+      effort: 'high',
+      context: 3210,
+      cost: 1.5,
+      replies: 1,
+    })
+    const picked = addLines(talk, lines(user('n1', '<local-command-stdout>Set model to `Fable 5.2` and saved as your default for new sessions</local-command-stdout>')))
+    expect(picked).toMatchObject({ model: 'Fable 5.2', replies: 1 })
+  })
+})
+
+describe('modelName', () => {
+  it('names models as people say them', () => {
+    expect(modelName('claude-opus-5-5')).toBe('Opus 5.5')
+    expect(modelName('claude-sonnet-4-5-20250929')).toBe('Sonnet 4.5')
+    expect(modelName('claude-opus-4-20250514')).toBe('Opus 4')
+    expect(modelName('gpt-9')).toBe('gpt-9')
+  })
+})
+
+describe('mediaPaths', () => {
+  it('finds pictures and videos by path, not in web addresses, and only a few', () => {
+    expect(mediaPaths('Saved the chart to out/chart.png. The clip is at /tmp/run 1/x.mp4 and C:\\shots\\a.JPG, see https://x.dev/logo.png')).toEqual(['out/chart.png', '1/x.mp4', 'C:\\shots\\a.JPG'])
+    expect(mediaPaths('`a.png` b.gif c.webp d.mov e.webm')).toEqual(['a.png', 'b.gif', 'c.webp', 'd.mov'])
+    expect(mediaPaths('a.png a.png notes.txt image.pngx')).toEqual(['a.png'])
+  })
+})
+
+describe('mediaAt', () => {
+  it('shows each picture or video once, where it was named last, and nothing for a tool still running or failed', () => {
+    const { items } = addLines(
+      NO_TALK,
+      lines(
+        reply('a1', [
+          {
+            type: 'tool_use',
+            id: 't1',
+            name: 'Bash',
+            input: { command: 'plot --out a.png' },
+          },
+        ]),
+        user('r1', [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            content: 'wrote a.png and b.mp4',
+          },
+        ]),
+        reply('a2', [
+          {
+            type: 'tool_use',
+            id: 't2',
+            name: 'Bash',
+            input: { command: 'plot --out c.png' },
+          },
+        ]),
+        user('r2', [
+          {
+            type: 'tool_result',
+            tool_use_id: 't2',
+            content: 'no',
+            is_error: true,
+          },
+        ]),
+        reply('a3', [
+          {
+            type: 'tool_use',
+            id: 't3',
+            name: 'Bash',
+            input: { command: 'plot --out d.png' },
+          },
+        ]),
+        reply('a4', [{ type: 'text', text: 'Made `a.png`.' }]),
+      ),
+    )
+    expect([...mediaAt(items)]).toEqual([
+      ['a4:0', 'a.png'],
+      ['a1:0', 'b.mp4'],
+    ])
+  })
+})
+
+describe('slashMatches', () => {
+  it('puts names that start with what was typed first, once each', () => {
+    const all = [
+      { name: 'review', description: '' },
+      { name: 'ponytail:ponytail-review', description: '' },
+      { name: 'review', description: 'again' },
+      { name: 'clear', description: '' },
+    ]
+    expect(slashMatches(all, 'rev').map((c) => c.name)).toEqual(['review', 'ponytail:ponytail-review'])
+    expect(slashMatches(all, '').map((c) => c.name)).toEqual(['review', 'ponytail:ponytail-review', 'clear'])
+    // the name typed in full comes first, so Return sends it
+    expect(
+      slashMatches(
+        [
+          { name: 'ship-it', description: '' },
+          { name: 'ship', description: '' },
+        ],
+        'ship',
+      ).map((c) => c.name),
+    ).toEqual(['ship', 'ship-it'])
   })
 })
 
@@ -78,7 +276,12 @@ describe('resetAt', () => {
 
 describe('toolLine', () => {
   it('names what each tool works on', () => {
-    expect(toolLine('Bash', { command: 'npm test\n--watch', description: 'Run tests' })).toBe('npm test')
+    expect(
+      toolLine('Bash', {
+        command: 'npm test\n--watch',
+        description: 'Run tests',
+      }),
+    ).toBe('npm test')
     expect(toolLine('Edit', { file_path: '/a/b.ts', old_string: 'x' })).toBe('/a/b.ts')
     expect(toolLine('Grep', { pattern: 'foo', path: '/a' })).toBe('foo')
     expect(toolLine('Task', { description: 'Find callers', prompt: 'long' })).toBe('Find callers')
@@ -96,5 +299,143 @@ describe('due', () => {
     expect(due({ n: 1, at: at + 60_000 }, at, at + 70_000)).toBe(false)
     expect(due({ n: 1, at: at + 60_000 }, at, at + 80_000)).toBe(true)
     expect(due({ n: 3, at: at + 100_000 }, at, at + 999_000)).toBe(false)
+  })
+})
+
+describe('tool rows', () => {
+  const tool = (name: string, input: Record<string, unknown>, at = 0, done?: number): Item => ({
+    kind: 'tool',
+    key: name + at,
+    at,
+    id: name,
+    name,
+    input,
+    result: done === undefined ? undefined : { text: '', images: [], error: false, at: done },
+  })
+
+  it('sorts tools by kind', () => {
+    expect(['Bash', 'Read', 'Edit', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__github__get', 'Task', 'TodoWrite', 'Skill'].map(toolKind)).toEqual([
+      'shell',
+      'file',
+      'file',
+      'search',
+      'search',
+      'web',
+      'web',
+      'mcp',
+      'agent',
+      'todo',
+      'tool',
+    ])
+  })
+
+  it('counts the lines an edit took out and put in, with a little around them', () => {
+    expect(editLines('a\nb\nc\nd\ne', 'a\nb\nX\nY\nd\ne')).toEqual({
+      before: ['a', 'b'],
+      del: ['c'],
+      ins: ['X', 'Y'],
+      after: ['d', 'e'],
+    })
+    expect(
+      diffStat(
+        tool('MultiEdit', {
+          edits: [
+            { old_string: 'a', new_string: 'b' },
+            { old_string: 'x\ny', new_string: 'x' },
+          ],
+        }) as any,
+      ),
+    ).toEqual({ add: 1, del: 2 })
+    expect(diffStat(tool('Write', { content: 'one\ntwo' }) as any)).toEqual({
+      add: 2,
+      del: 0,
+    })
+  })
+
+  it('says how long something took, from a second up', () => {
+    expect([999, 4200, 12400, 59600, 185000].map(span)).toEqual(['', '4.2s', '12s', '1m 0s', '3m 5s'])
+  })
+
+  it('sums up a run of steps in a few words', () => {
+    const steps = [
+      tool('Edit', { file_path: '/a.ts' }),
+      tool('Edit', { file_path: '/a.ts' }, 1),
+      tool('Write', { file_path: '/b.ts' }, 2),
+      tool('Bash', { command: 'ls' }, 3),
+      tool('Grep', { pattern: 'x' }, 4),
+    ]
+    expect(stepsLine(steps)).toBe('5 steps · edited 2 files, ran a command, searched once')
+  })
+
+  it('reads the latest to-do list and what Claude Code is doing now', () => {
+    const turn: Item[] = [
+      { kind: 'user', key: 'u', at: 100, text: 'go', images: [] },
+      tool(
+        'TodoWrite',
+        {
+          todos: [
+            { content: 'a', status: 'completed' },
+            { content: 'b', status: 'in_progress' },
+          ],
+        },
+        200,
+        300,
+      ),
+      tool('Bash', { command: 'npm test' }, 400),
+    ]
+    expect(todosIn(turn)).toMatchObject({
+      done: 1,
+      todos: [{ content: 'a' }, { content: 'b' }],
+    })
+    expect(doing(turn)).toEqual({ label: 'Running a command', since: 400 })
+    expect(doing(turn.slice(0, 2))).toEqual({ label: 'Working', since: 100 })
+  })
+})
+
+describe('blocks', () => {
+  const user = (k: string): Item => ({
+    kind: 'user',
+    key: k,
+    at: 0,
+    text: k,
+    images: [],
+  })
+  const text = (k: string): Item => ({ kind: 'text', key: k, at: 0, text: k })
+  const tool = (k: string, name = 'Bash', input = {}): Item => ({
+    kind: 'tool',
+    key: k,
+    at: 0,
+    id: k,
+    name,
+    input,
+  })
+
+  it('folds steps in a row, closes each finished turn, and leaves a question and the live turn open', () => {
+    const items = [user('u1'), tool('t1'), tool('t2'), text('x'), tool('t3'), user('u2'), tool('t4'), tool('q', 'AskUserQuestion', { questions: [] })]
+    expect(blocks(items, true).map((b) => (b.kind === 'item' ? b.it.key : b.key))).toEqual(['u1', 'steps t1', 'x', 't3', 'end u1', 'u2', 't4', 'q'])
+    expect(blocks(items, false).at(-1)).toMatchObject({ kind: 'item' })
+    expect(blocks(items.slice(0, -1), false).at(-1)).toMatchObject({ kind: 'end', key: 'end u2' })
+  })
+})
+
+describe('fileIn', () => {
+  it('finds the file a piece of inline code names, as it is or as a full path', () => {
+    const files = new Set(['src/a.ts', 'README.md'])
+    expect(['src/a.ts', './src/a.ts', 'src/a.ts:12', '/Users/x/repo/src/a.ts', 'README.md', 'b.ts', 'npm test'].map((c) => fileIn(files, c))).toEqual([
+      'src/a.ts',
+      'src/a.ts',
+      'src/a.ts',
+      'src/a.ts',
+      'README.md',
+      undefined,
+      undefined,
+    ])
+  })
+})
+
+describe('fileMatches', () => {
+  it('puts files whose name starts with what was typed first', () => {
+    expect(fileMatches(['src/chat.ts', 'docs/achat.md', 'src/x.ts'], 'chat')).toEqual(['src/chat.ts', 'docs/achat.md'])
+    expect(fileMatches(['a', 'b', 'c'], '', 2)).toEqual(['a', 'b'])
   })
 })

@@ -105,6 +105,29 @@ fn saves_a_large_edit_and_reports_changes_as_they_happen() {
 }
 
 #[test]
+fn sends_a_picture_an_agent_made_as_itself_only_with_the_token() {
+    let root = tmp("ramulus-srv-");
+    let first = repo(&root, "first");
+    std::fs::write(first.join("chart.png"), "png").unwrap();
+    std::fs::write(first.join("notes.txt"), "txt").unwrap();
+    let srv = Server::start(config(Some(&first), &first, &root.join("state")));
+    let agent = ureq::Agent::new_with_config(ureq::Agent::config_builder().http_status_as_error(false).build());
+    let media = |path: &str, token: &str| {
+        agent
+            .post(&format!("{}/api/agentMedia", srv.base))
+            .header("x-ramulus-token", token)
+            .send_json(json!({ "repo": s(&first), "path": path }))
+            .unwrap()
+    };
+    assert_eq!(media("chart.png", &"b".repeat(32)).status().as_u16(), 401);
+    let mut res = media("chart.png", TOKEN);
+    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(res.headers().get("content-type").unwrap(), "image/png");
+    assert_eq!(res.body_mut().read_to_string().unwrap(), "png");
+    assert_eq!(media("notes.txt", TOKEN).status().as_u16(), 404);
+}
+
+#[test]
 fn refuses_other_hosts() {
     let root = tmp("ramulus-srv-");
     let first = repo(&root, "first");
