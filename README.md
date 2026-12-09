@@ -40,6 +40,10 @@ Ramulus finds Claude Code, Codex, Gemini CLI or opencode on your computer and as
 - Stuck on a merge conflict? One click hands the file to your agent with a prompt you can change first.
 - Claude Code tabs are named after the conversation, and a mark tells you when one finishes while you're looking elsewhere.
 - Claude Code tabs open as a chat: pictures, clickable links, long output folded away. The terminal button shows the same conversation as Claude Code draws it.
+- Pictures and videos the agent makes show in the chat, and play there.
+- Pick the model and effort under the box, see how full the context is and what the conversation cost, and type / for Claude Code's commands, your skills and your plugins' skills.
+- Each turn folds its steps into one line ("8 steps · edited 2 files, ran a command · +5 −1"), with diffs, durations, the to-do list as a ring, and what Claude Code is doing right now. Paths in replies open the file, code is colored, and questions Claude Code asks show as buttons.
+- Type @ to mention a file, press ↑ for earlier messages, paste a picture straight into the box, and send more while Claude Code works: it reads them at its next step.
 - If Claude Code stops at a usage limit, the chat carries on by itself when the limit resets.
 - Terminal tabs stay alive in the background, so switching between them is instant.
 

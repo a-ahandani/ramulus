@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -35,6 +35,18 @@ after(() => {
 })
 
 describe('helper server', () => {
+  it('sends a picture an agent made as itself, only with the token', async () => {
+    writeFileSync(join(root, 'chart.png'), 'png')
+    writeFileSync(join(root, 'notes.txt'), 'txt')
+    const media = (path, tok = token) => fetch(`${base}/api/agentMedia`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ramulus-token': tok }, body: JSON.stringify({ repo: first, path: join(root, path) }) })
+    assert.equal((await media('chart.png', 'b'.repeat(32))).status, 401)
+    const res = await media('chart.png')
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('content-type'), 'image/png')
+    assert.equal(await res.text(), 'png')
+    assert.equal((await media('notes.txt')).status, 404)
+  })
+
   it('starts outside a repository and lists the repositories below it', async () => {
     for (const skipped of [join('x', 'node_modules', 'dep'), join('.hidden', 'y'), join('a', 'b', 'c', 'd')]) execFileSync('git', ['init', '-q', join(root, skipped)])
     const bare = createServer({ root, uiDir: root, token, stateFile: join(root, 'state2', 'recent.json') })

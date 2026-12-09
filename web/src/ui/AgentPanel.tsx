@@ -26,6 +26,8 @@ export function useAgentPanel(p: {
   listing: boolean
   /** asks the left panel to show the list */
   onList: () => void
+  /** opens one of the folder's files, as a chat's link to it does */
+  openFile: (path: string) => void
 }) {
   const [terms, setTerms] = useState<TermTab[]>([])
   const [termActive, setTermActive] = useState<string>()
@@ -341,12 +343,14 @@ export function useAgentPanel(p: {
                 key={`${t.id} chat`}
                 be={p.be}
                 id={t.id}
+                look={p.look}
                 shown={here && view === 'chat'}
                 focus={focus && here && view === 'chat'}
                 busy={termTitle(t).busy}
                 draft={paste?.tab === t.id && view === 'chat' ? paste : undefined}
                 send={(text) => typeInto(t.id, text)}
-                stop={() => apis.current.get(t.id)?.send('\x1b')}
+                keys={(d) => apis.current.get(t.id)?.send(d)}
+                openFile={p.openFile}
                 onTerminal={() => setView(t.id, 'term')}
                 onFocused={() => setFocus(false)}
                 onDrafted={() => setPaste(undefined)}

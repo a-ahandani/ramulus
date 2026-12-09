@@ -199,6 +199,10 @@ export interface Backend {
    * `id` names the conversation, which changes when /clear starts a new one.
    */
   agentLog?(id: string, from: number): Promise<{ id: string; size: number; next: number; text: string } | null>
+  /** the skills and commands a Claude Code tab here can run with / */
+  agentCommands?(): Promise<{ name: string; description: string; from: string }[]>
+  /** a picture or video an agent made, at a full path or one in this folder; null for other files */
+  agentMedia?(path: string): Promise<Blob | null>
   /** saves the order of this folder's tabs, the one they come back in */
   termOrder?(ids: string[]): Promise<void>
   termStop?(id?: string): Promise<void>

@@ -254,6 +254,139 @@ pub struct Log {
     pub text: String,
 }
 
+const MEDIA_MAX: u64 = 100 << 20;
+
+/// The picture or video at `path`, absolute or in `repo`, as (type, bytes); None for other files. Any folder will do,
+/// since whoever holds the token can already run a shell in a tab.
+pub fn agent_media(repo: &str, path: &str) -> Option<(&'static str, Vec<u8>)> {
+    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        _ => return None,
+    };
+    let file = Path::new(repo).join(path);
+    let meta = std::fs::metadata(&file).ok()?;
+    if !meta.is_file() || meta.len() > MEDIA_MAX {
+        return None;
+    }
+    std::fs::read(&file).ok().map(|b| (mime, b))
+}
+
+/// A skill or command a Claude Code tab can run with /.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Slash {
+    pub name: String,
+    pub description: String,
+    pub from: &'static str,
+}
+
+/// The name and description in a skill's or command's front matter, the YAML between its first two --- lines.
+fn front(file: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let rest = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n"));
+    let body = rest.and_then(|r| r.find("\n---").map(|i| r[..i].trim_end_matches('\r'))).unwrap_or("");
+    let lines: Vec<&str> = body.lines().collect();
+    let get = |k: &str| -> String {
+        let Some(i) = lines.iter().position(|l| l.starts_with(&format!("{k}:"))) else {
+            return String::new();
+        };
+        let mut v = lines[i][k.len() + 1..].trim().to_string();
+        // a folded or literal block: the indented lines below
+        if matches!(v.as_str(), ">" | "|" | ">-" | ">+" | "|-" | "|+") {
+            v = lines[i + 1..]
+                .iter()
+                .take_while(|l| l.starts_with(char::is_whitespace))
+                .map(|l| l.trim())
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        let v = v.trim();
+        let b = v.as_bytes();
+        if b.len() >= 2 && (b[0] == b'"' || b[0] == b'\'') && b[b.len() - 1] == b[0] {
+            v[1..v.len() - 1].to_string()
+        } else {
+            v.to_string()
+        }
+    };
+    Some((get("name"), get("description")))
+}
+
+/// The skills and commands a Claude Code tab in `repo` can run with /: the folder's, the person's, and those of the
+/// plugins they turned on, as Claude Code finds them.
+pub fn agent_commands(repo: &str, env: &Env) -> Vec<Slash> {
+    let base = claude_base(env);
+    let mut out = Vec::new();
+    let add = |out: &mut Vec<Slash>, dir: &Path, prefix: &str, from: &'static str| {
+        for kind in ["skills", "commands"] {
+            let Ok(entries) = std::fs::read_dir(dir.join(kind)) else {
+                continue;
+            };
+            let mut names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+            names.sort();
+            // shortcut: commands in subfolders are left out; list them as Claude Code names them if people keep commands that way
+            for n in names {
+                if kind == "commands" && !n.ends_with(".md") {
+                    continue;
+                }
+                let file = if kind == "skills" {
+                    dir.join(kind).join(&n).join("SKILL.md")
+                } else {
+                    dir.join(kind).join(&n)
+                };
+                let Some((name, description)) = front(&file) else {
+                    continue;
+                };
+                let name = if kind == "commands" {
+                    n[..n.len() - 3].to_string()
+                } else if name.is_empty() {
+                    n.clone()
+                } else {
+                    name
+                };
+                out.push(Slash {
+                    name: format!("{prefix}{name}"),
+                    description,
+                    from,
+                });
+            }
+        }
+    };
+    add(&mut out, &Path::new(repo).join(".claude"), "", "project");
+    add(&mut out, &base, "", "user");
+    let json = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+    let installed = json(base.join("plugins").join("installed_plugins.json"));
+    let settings = json(base.join("settings.json"));
+    // shortcut: plugins turned on in a folder's own settings are left out
+    let mut keys: Vec<&String> = settings["enabledPlugins"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
+    keys.sort();
+    for key in keys {
+        if settings["enabledPlugins"][key] != Value::Bool(true) {
+            continue;
+        }
+        let Some(at) = installed["plugins"][key][0]["installPath"].as_str() else {
+            continue;
+        };
+        let plugin = key.split('@').next().unwrap_or(key);
+        add(&mut out, Path::new(at), &format!("{plugin}:"), "plugin");
+        // a plugin that is one skill keeps it at its top
+        if let Some((name, description)) = front(&Path::new(at).join("SKILL.md")) {
+            let name = if name.is_empty() { plugin.to_string() } else { name };
+            out.push(Slash {
+                name: format!("{plugin}:{name}"),
+                description,
+                from: "plugin",
+            });
+        }
+    }
+    out
+}
+
 /// Claude Code notes the conversation a running one is in, which /clear and /resume change, in sessions/<pid>.json;
 /// the pid and folder must match, since a crash leaves the file behind for another process to reuse its pid.
 fn claude_now(repo: &str, uuid: &str, pid: Option<u32>, env: &Env) -> String {

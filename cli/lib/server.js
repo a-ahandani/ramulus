@@ -6,7 +6,7 @@ import { basename, dirname, extname, join, normalize, resolve } from 'node:path'
 import * as ai from './ai.js'
 import * as git from './git.js'
 import { changePullRequest, ciRuns, mergePullRequest, prConversation, pullRequest, pullRequests } from './prs.js'
-import { agentLog, agentSessions } from './sessions.js'
+import { agentCommands, agentLog, agentMedia, agentSessions } from './sessions.js'
 import { createTerminals } from './term.js'
 import { WebSocketServer } from 'ws'
 
@@ -145,6 +145,7 @@ export function createServer({ dir, root = dir, uiDir, token, stateFile = STATE 
       const tab = terms.claudeTab(repo, termId(b.id))
       return tab ? agentLog(repo, tab.uuid, Number.isSafeInteger(b.from) ? b.from : 0, process.env, tab.pid) : null
     },
+    agentCommands: (repo) => agentCommands(repo),
     termStop: (repo, b) => terms.stop(repo, b.all ? undefined : termId(b.id)),
     aiAsk: async (repo, b, res) => {
       await needAi()
@@ -231,6 +232,15 @@ export function createServer({ dir, root = dir, uiDir, token, stateFile = STATE 
         return
       }
       const name = url.pathname.slice(5)
+      // a picture or video goes out as itself, not inside JSON
+      if (name === 'agentMedia' && req.method === 'POST') {
+        const body = await readBody(req).catch(() => ({}))
+        const repo = body.repo ?? dir
+        const f = known.has(repo) ? agentMedia(repo, body.path) : undefined
+        if (f) res.writeHead(200, { 'content-type': f[0], 'cache-control': 'no-store' }).end(f[1])
+        else sendJson(res, 404, { error: 'No picture or video there' })
+        return
+      }
       const shell = Object.hasOwn(SHELL, name) ? SHELL[name] : undefined
       const op = Object.hasOwn(ops, name) ? ops[name] : undefined
       if ((!op && !shell) || req.method !== 'POST') {

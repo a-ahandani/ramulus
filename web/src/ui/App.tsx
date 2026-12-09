@@ -502,6 +502,7 @@ export function App(p: { be: Backend; name: string; active: boolean; theme: Them
       setLeftMode('agents')
       setShowLeft(true)
     },
+    openFile: (path) => openWorkFile(path),
   })
 
   useEffect(() => {

@@ -56,7 +56,7 @@ pub struct App {
 }
 
 const SHELL_OPS: [&str; 10] = ["repos", "pins", "setPins", "prefs", "setPrefs", "findRepos", "pickFolder", "ai", "setAi", "openRepo"];
-const REPO_OPS: [&str; 52] = [
+const REPO_OPS: [&str; 53] = [
     "load",
     "init",
     "files",
@@ -107,6 +107,7 @@ const REPO_OPS: [&str; 52] = [
     "termOrder",
     "agentSessions",
     "agentLog",
+    "agentCommands",
     "termStop",
     "aiAsk",
 ];
@@ -475,6 +476,7 @@ impl App {
                 done()
             }
             "agentSessions" => val(sessions::agent_sessions(repo, self.terms.held(repo), env).await),
+            "agentCommands" => val(sessions::agent_commands(repo, env)),
             "agentLog" => match self.terms.claude_tab(repo, &term_id(b.get("id"))?) {
                 Some((uuid, pid)) => val(sessions::agent_log(repo, &uuid, b.i64("from").unwrap_or(0), env, pid)),
                 None => Ok(Value::Null),
@@ -524,6 +526,19 @@ async fn host_check(req: Request, next: Next) -> Response {
 async fn api(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>, method: Method, headers: HeaderMap, body: Bytes) -> Response {
     if headers.get("x-ramulus-token").and_then(|v| v.to_str().ok()) != Some(app.cfg.token.as_str()) {
         return json_status(401, json!({ "error": "bad token" }));
+    }
+    // a picture or video goes out as itself, not inside JSON
+    if name == "agentMedia" && method == Method::POST {
+        let b: Value = serde_json::from_slice(&body).unwrap_or_default();
+        let repo = b["repo"]
+            .as_str()
+            .map(str::to_string)
+            .or_else(|| app.cfg.dir.clone())
+            .filter(|r| app.known.lock().unwrap().contains(r));
+        return match repo.zip(b["path"].as_str()).and_then(|(r, p)| sessions::agent_media(&r, p)) {
+            Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+            None => json_status(404, json!({ "error": "No picture or video there" })),
+        };
     }
     let shell = SHELL_OPS.contains(&name.as_str());
     if (!shell && !REPO_OPS.contains(&name.as_str())) || method != Method::POST {

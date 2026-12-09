@@ -24,7 +24,7 @@ purify.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('rel', 'noreferrer')
   }
   // Classes from a pull request must not pick up the app's own styles.
-  const classes = [...node.classList].filter((c) => /^(pl-|markdown-alert|emoji$)/.test(c))
+  const classes = [...node.classList].filter((c) => /^(pl-|markdown-alert|emoji$|language-[\w+#.-]+$)/.test(c))
   if (classes.length) node.setAttribute('class', classes.join(' '))
   else node.removeAttribute('class')
   if (node.hasAttribute('src') && !mediaOk(node.getAttribute('src')!)) return node.remove()
