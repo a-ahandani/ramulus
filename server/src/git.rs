@@ -808,7 +808,10 @@ fn detach(cmd: &mut Command) {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     cmd.creation_flags(crate::NO_WINDOW);
-    let _ = cmd.spawn();
+    // std, not tokio: the desktop calls this from the AppKit thread, where tokio's spawn panics and aborts the app
+    if let Ok(mut child) = cmd.as_std_mut().spawn() {
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 pub fn open_path(dir: &str, path: &str) -> Result<()> {
@@ -1272,4 +1275,15 @@ pub async fn push(dir: &str, lease: Option<&str>) -> Result<PushResult> {
         behind,
         theirs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The desktop opens links from the AppKit thread, which has no tokio runtime.
+    #[test]
+    fn detach_runs_outside_a_tokio_runtime() {
+        detach(&mut Command::new(if cfg!(windows) { "cmd" } else { "true" }));
+    }
 }
