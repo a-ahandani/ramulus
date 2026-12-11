@@ -21,7 +21,7 @@ export const BUILTIN: Slash[] = [
   { name: 'model', description: 'Choose the model', term: true },
   { name: 'effort', description: 'Choose how hard Claude thinks', term: true },
   { name: 'usage', description: "Your plan's usage limits", term: true },
-  { name: 'context', description: 'What fills the context', term: true },
+  { name: 'context', description: 'What fills the context' },
   { name: 'cost', description: 'What this conversation cost' },
   {
     name: 'resume',
@@ -131,6 +131,8 @@ export function ChatInput(p: {
   /** what was said before, oldest first, for ↑ */
   history: string[]
   queued: string[]
+  onSendNow: () => void
+  onEditQueued: () => void
   /** pictures pasted into Claude Code for the next message */
   images: number
   onSend: (text: string) => void
@@ -220,6 +222,16 @@ export function ChatInput(p: {
               <i class="queued-dot" />
               <span class="queued-label">Queued</span>
               <span class="queued-text">{q}</span>
+              {n === p.queued.length - 1 && (
+                <span class="queued-acts">
+                  <button class="secondary" onClick={p.onEditQueued} title="Take it back into the box to change it">
+                    Edit
+                  </button>
+                  <button class="primary" onClick={p.onSendNow} title="Stop the current step and send it now">
+                    Send now
+                  </button>
+                </span>
+              )}
             </div>
           ))}
         </div>

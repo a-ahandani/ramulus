@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { NO_TALK, addLines, askKeys, blocks, promptIn, diffStat, doing, due, editLines, fileIn, mediaAt, mediaPaths, modelName, resetAt, span, stepsLine, todosIn, toolKind, toolLine, type Item } from './Chat'
+import { NO_TALK, addLines, askKeys, inputIn, usageIn, blocks, promptIn, diffStat, doing, due, editLines, fileIn, mediaAt, mediaPaths, modelName, resetAt, span, stepsLine, todosIn, toolKind, toolLine, type Item } from './Chat'
 import { fileMatches, slashMatches } from './ChatInput'
 
 const lines = (...os: object[]) => os.map((o) => JSON.stringify(o)).join('\n') + '\n'
@@ -82,6 +82,31 @@ describe('addLines', () => {
     })
     expect(next[0]).toBe(items[0])
     expect(addLines(later, '')).toBe(later)
+  })
+
+  it('shows a message Claude Code read mid-turn, but not its task notices or other sessions', () => {
+    const queued = (uuid: string, attachment: object) => ({ type: 'attachment', uuid, attachment: { type: 'queued_command', ...attachment } })
+    const { items } = addLines(
+      NO_TALK,
+      lines(
+        queued('q1', { prompt: 'also do this', commandMode: 'prompt', origin: { kind: 'human' } }),
+        queued('q2', { prompt: '<task-notification>done</task-notification>', commandMode: 'task-notification' }),
+        queued('q3', { prompt: 'from a peer', commandMode: 'prompt', origin: { kind: 'peer' } }),
+      ),
+    )
+    expect(items).toMatchObject([{ kind: 'user', key: 'q1', text: 'also do this', images: [] }])
+  })
+
+  it('shows the slash commands Claude Code runs itself and what they print, without colors', () => {
+    const sys = (uuid: string, content: string) => ({ type: 'system', subtype: 'local_command', uuid, content })
+    const { items } = addLines(
+      NO_TALK,
+      lines(sys('c1', '<command-name>/context</command-name>\n<command-args></command-args>'), sys('c2', '<local-command-stdout> \x1b[1mContext usage\x1b[22m\n10k</local-command-stdout>')),
+    )
+    expect(items).toMatchObject([
+      { kind: 'user', text: '/context' },
+      { kind: 'note', text: 'Context usage\n10k' },
+    ])
   })
 
   it('tells a usage limit from other errors', () => {
@@ -495,5 +520,22 @@ describe('promptIn', () => {
   it('ignores a numbered list with no question just above it', () => {
     expect(promptIn(['⏺ Want a plan?', ...Array(12).fill(''), '  1. Read the code', '  2. Fix it'])).toBeUndefined()
     expect(promptIn(['❯ ', '  ⏵⏵ auto mode on'])).toBeUndefined()
+  })
+})
+
+describe('the terminal screen', () => {
+  const rule = '─'.repeat(40)
+  it('sees the input box, but not an earlier prompt or a menu', () => {
+    expect(inputIn(['❯ fix it', '', rule, '❯ ', rule])).toBe(true)
+    expect(inputIn(['❯ fix it', '', '  Settings  Status   Usage', '  ❯ 1. Yes'])).toBe(false)
+  })
+
+  it('reads the limits on the /usage panel', () => {
+    const screen = ['  Settings  Status   Config   Usage   Stats', '', '  Current session', '  █▌           3% used', '  Resets 2:50am (America/Vancouver)', '', '  Current week (all models)', '  ████         78% used', '', '  Usage credits']
+    expect(usageIn(screen)).toEqual([
+      { label: 'Current session', used: 3, resets: 'Resets 2:50am (America/Vancouver)' },
+      { label: 'Current week (all models)', used: 78, resets: undefined },
+    ])
+    expect(usageIn(['Loading…'])).toEqual([])
   })
 })
