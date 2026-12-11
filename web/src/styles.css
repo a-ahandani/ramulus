@@ -4407,10 +4407,51 @@ figcaption.chat-media {
 }
 
 .chat .queued-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat .usage-row {
+  margin: 10px 0;
+}
+
+.chat .usage-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.chat .usage-bar {
+  height: 6px;
+  margin: 6px 0 4px;
+  border-radius: 3px;
+  background: var(--c-edge);
+  overflow: hidden;
+}
+
+.chat .usage-bar i {
+  display: block;
+  height: 100%;
+  background: var(--link);
+}
+
+.chat .usage-resets {
+  color: var(--c-fg5);
+  font-size: 12px;
+}
+
+.chat .queued-acts {
+  display: flex;
+  gap: 6px;
+}
+
+.chat .queued-acts button {
+  height: 22px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .chat .composer {

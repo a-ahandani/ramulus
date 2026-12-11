@@ -174,6 +174,16 @@ export function addLines(talk: Talk, text: string): Talk {
             ctx,
           })
       })
+    } else if (o.type === 'attachment' && o.attachment?.type === 'queued_command' && o.attachment.commandMode === 'prompt' && o.attachment.origin?.kind !== 'peer') {
+      // a message sent while Claude Code worked, which it read mid-turn instead of as a turn of its own
+      const { text, images } = content(o.attachment.prompt)
+      const s = said(text)
+      if (s?.kind === 'user' || images.length) own().push({ kind: 'user', key, at, text: s?.kind === 'user' ? s.text : '', images })
+    } else if (o.type === 'system' && o.subtype === 'local_command' && typeof o.content === 'string') {
+      // a slash command Claude Code runs itself, such as /context or /cost, and what it printed
+      const s = said(o.content.replace(/\x1b\[[0-9;]*m/g, ''))
+      if (s?.kind === 'note') model = /^Set model to `([^`]+)`/.exec(s.text)?.[1] ?? model
+      if (s) own().push(s.kind === 'note' ? { kind: 'note', key, at, text: s.text } : { kind: 'user', key, at, text: s.text, images: [] })
     } else if (o.type === 'system' && o.subtype === 'compact_boundary')
       own().push({
         kind: 'note',
@@ -884,6 +894,23 @@ export function promptIn(screen: string[]): Prompt | undefined {
   return options.length ? { question: screen[q].trim(), options } : undefined
 }
 
+/** Whether Claude Code's input box shows, a line starting with ❯ under a rule; a panel such as /usage or /config hides it. */
+export const inputIn = (screen: string[]) => screen.some((l, i) => l.startsWith('❯') && /^─{20}/.test(screen[i - 1] ?? ''))
+
+export type Limit = { label: string; used: number; resets?: string }
+
+/** The limits on Claude Code's /usage panel: a name, a bar ending in "N% used", then when it resets. */
+export function usageIn(screen: string[]): Limit[] {
+  const out: Limit[] = []
+  screen.forEach((l, i) => {
+    const m = /(\d+)% used\s*$/.exec(l)
+    const label = screen.slice(0, i).findLast((x) => x.trim())?.trim()
+    const resets = screen.slice(i + 1).find((x) => x.trim())?.trim()
+    if (m && label) out.push({ label, used: Number(m[1]), resets: resets?.startsWith('Resets') ? resets : undefined })
+  })
+  return out
+}
+
 // a permission menu read off the terminal, answered by its option's number
 function Permission({ prompt, onTerminal }: { prompt: Prompt; onTerminal: () => void }) {
   const a = useContext(ActsContext)
@@ -1269,14 +1296,72 @@ export function Chat(p: {
     return () => clearInterval(timer)
   }, [auto, at])
 
+  // A panel such as /usage or /config takes the keys meant for the input box, so Escape closes it first, once more for
+  // each level it has; not when a tool waits on an answer, where Escape would say no.
+  const ready = async (then: () => void) => {
+    for (let n = 0; n < 3; n++) {
+      const screen = latest.current.screen()
+      if (!screen.some((l) => l.trim()) || inputIn(screen) || (last && isTool(last) && !last.result)) break
+      latest.current.keys('\x1b')
+      await new Promise((r) => setTimeout(r, 300))
+    }
+    then()
+  }
+
+  // the limits from Claude Code's /usage panel, which is closed once read
+  const [limits, setLimits] = useState<Limit[]>()
+  const showUsage = () =>
+    ready(async () => {
+      if (!latest.current.send('/usage')) return
+      // the panel fetches the numbers, so it is read until two looks agree
+      let seen = ''
+      for (let n = 0; n < 30; n++) {
+        await new Promise((r) => setTimeout(r, 200))
+        const screen = latest.current.screen()
+        const rows = usageIn(screen)
+        const now = JSON.stringify(rows)
+        // the panel hides the input box; without that, the numbers are Claude's own words and Escape would stop it
+        if (rows.length && now === seen && !inputIn(screen)) {
+          latest.current.keys('\x1b')
+          stick.current = true
+          return setLimits(rows)
+        }
+        seen = now
+      }
+      latest.current.onTerminal()
+    })
+
   const send = (raw: string) => {
     const msg = raw.startsWith('/') ? raw.trim() : raw
+    setLimits(undefined)
+    if (msg !== '/usage') return ready(() => typeIn(msg))
+    setText('')
+    showUsage()
+  }
+  const typeIn = (msg: string) => {
     if (!p.send(msg)) return
     if (p.busy && msg.trim()) setQueued((q) => [...q, { text: msg, at: Date.now() }])
     setText('')
     setImages(0)
     stick.current = true
     if (BUILTIN.some((c) => c.term && msg === `/${c.name}`)) p.onTerminal()
+  }
+
+  // Claude Code's own keys for its queue: ctrl+x ctrl+s sends it now; ↑ takes it all back into its input, where each ctrl+u
+  // clears a line or joins an empty one to the line above
+  const steer = () => {
+    p.keys('\x18')
+    setTimeout(() => latest.current.keys('\x13'), 100)
+  }
+  const editQueued = async () => {
+    const all = queued.map((q) => q.text).join('\n')
+    setQueued([])
+    setText((t) => [all, t].filter(Boolean).join('\n'))
+    box.current?.focus()
+    for (const k of ['\x1b[A', ...Array(2 * all.split('\n').length + 1).fill('\x15')]) {
+      latest.current.keys(k)
+      await new Promise((r) => setTimeout(r, 100))
+    }
   }
 
   // an effort picked here shows until Claude Code replies with it
@@ -1384,6 +1469,31 @@ export function Chat(p: {
                 </button>
               </div>
             )}
+            {limits && (
+              <div class="ask">
+                <div class="ask-eyebrow">Plan usage</div>
+                {limits.map((l) => (
+                  <div key={l.label} class="usage-row">
+                    <div class="usage-head">
+                      <b>{l.label}</b>
+                      <span>{l.used}% used</span>
+                    </div>
+                    <div class="usage-bar" role="progressbar" aria-label={l.label} aria-valuenow={l.used} aria-valuemin={0} aria-valuemax={100}>
+                      <i style={{ width: `${Math.min(100, l.used)}%` }} />
+                    </div>
+                    {l.resets && <div class="usage-resets">{l.resets}</div>}
+                  </div>
+                ))}
+                <div class="ask-actions">
+                  <button class="secondary" onClick={() => setLimits(undefined)}>
+                    Close
+                  </button>
+                  <button class="secondary" onClick={() => ready(() => p.send('/usage') && p.onTerminal())}>
+                    More in the terminal
+                  </button>
+                </div>
+              </div>
+            )}
             {limit && (
               <div class="chat-banner">
                 {at === undefined
@@ -1436,16 +1546,18 @@ export function Chat(p: {
           loadFiles={loadFiles}
           history={history}
           queued={queued.map((q) => q.text)}
+          onSendNow={steer}
+          onEditQueued={editQueued}
           images={images}
           onSend={send}
           onStop={() => p.keys('\x1b')}
-          onModel={(m) => p.send(`/model ${m}`)}
-          onEffort={(e) => p.send(`/effort ${e}`) && setChosen({ effort: e, replies: talk.replies })}
+          onModel={(m) => ready(() => p.send(`/model ${m}`))}
+          onEffort={(e) => ready(() => p.send(`/effort ${e}`) && setChosen({ effort: e, replies: talk.replies }))}
           onImage={() => {
             p.keys('\x16')
             setImages((n) => n + 1)
           }}
-          onUsage={() => p.send('/usage') && p.onTerminal()}
+          onUsage={showUsage}
         />
         {zoom && <Zoom src={zoom} alt="" onClose={() => setZoom(undefined)} />}
       </div>
