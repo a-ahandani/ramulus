@@ -18,6 +18,8 @@ Prefer an app? [Download Ramulus](https://github.com/a-ahandani/ramulus/releases
 
 [Full-quality demo (MP4, 5.6 MB)](https://github.com/a-ahandani/ramulus/raw/main/docs/demo.mp4) · [Website](https://a-ahandani.github.io/ramulus/)
 
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
+
 ## What you get
 
 - **Every branch in one graph.** Local and remote branches, tags, stashes and your uncommitted work, with how far each branch is ahead or behind. Search commits, or show just one or two branches.
