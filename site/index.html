@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Ramulus · Super visual Git for vibe coding</title>
-<meta name="description" content="A local Git GUI for vibe coding. Your AI agent writes the code; you see every branch and every change, and decide what lands. Run npx ramulus in any repository. No account." />
+<meta name="description" content="A local Git GUI for vibe coding. Your AI agent writes the code; you see every branch and every change, and decide what lands. Run npx ramulus in any repository, or download the app. No account." />
 <meta name="theme-color" content="#ffffff" />
 <link rel="icon" href="favicon.ico" sizes="48x48" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
@@ -40,9 +40,9 @@
           <code><span class="prompt">$</span> npx ramulus</code>
           <button type="button" class="copy" data-copy="npx ramulus" aria-label="Copy the command">Copy</button>
         </div>
-        <a class="btn" href="app/">Open in Chrome or Edge</a>
+        <a class="btn" href="https://github.com/a-ahandani/ramulus/releases/latest">Download the app</a>
       </div>
-      <p class="req">Needs Node 20+ and git.</p>
+      <p class="req">npx needs Node 20+ and git. The app runs on macOS, Windows and Linux, and updates itself. Or <a href="app/">try it in Chrome or Edge</a>.</p>
     </div>
 
     <div id="demo" role="region" aria-label="Product demo">
@@ -62,9 +62,12 @@
   <section id="features" class="wrap">
     <h2>Features</h2>
     <div class="grid">
-      <article><h3>Vibe code, then review</h3><p>Run Claude Code, Codex, Gemini CLI or opencode in a panel beside the graph, with their own sign-in. Every edit shows up as a diff, and it drafts commit messages, branch names and conflict fixes for you to check.</p></article>
+      <article><h3>Vibe code, then review</h3><p>Run Claude Code, Codex, Gemini CLI or opencode in tabs beside the graph, with their own sign-in. Every edit shows up in one scrolling diff, and your agent drafts commit messages, branch names and conflict fixes for you to check.</p></article>
+      <article><h3>Claude Code as a chat</h3><p>Each turn folds into one line with its diffs. Questions and permission prompts are buttons, you can send more while it works, and after a usage limit it carries on by itself.</p></article>
+      <article><h3>Pick up where you left off</h3><p>Reopen Ramulus to the same projects, terminal tabs and conversations. History resumes any past agent conversation, and Keep awake stops the computer sleeping while an agent works.</p></article>
       <article><h3>Visual control of the flow</h3><p>Every branch in one graph with ahead and behind counts. Drag a branch onto a commit to merge or rebase, double-click to switch, and stage one block at a time.</p></article>
-      <article><h3>Multiple repos, full control</h3><p>Open a folder of repositories. Pull or fetch them all, merge pull requests, jump with <kbd>⌘⇧A</kbd>.</p></article>
+      <article><h3>Multiple repos, full control</h3><p>Open a folder of repositories. Pull or fetch them all at once, jump with <kbd>⌘⇧A</kbd>, and color the app with any scheme from terminalcolors.com.</p></article>
+      <article><h3>Pull requests and CI</h3><p>Read a pull request's comments and checks, and merge it, through the GitHub CLI you're already signed in to. Each pushed commit shows how its GitHub Actions run went.</p></article>
     </div>
   </section>
 
@@ -84,6 +87,7 @@
         <code><span class="prompt">$</span> npx ramulus</code>
         <button type="button" class="copy" data-copy="npx ramulus" aria-label="Copy the command">Copy</button>
       </div>
+      <a class="btn" href="https://github.com/a-ahandani/ramulus/releases/latest">Download the app</a>
       <a class="btn" href="app/">Open in Chrome or Edge</a>
     </div>
   </section>
