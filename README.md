@@ -14,9 +14,9 @@ Run it inside a repository, or give it a path: `npx ramulus ~/code/app`. Point i
 
 Prefer an app? [Download Ramulus](https://github.com/a-ahandani/ramulus/releases/latest) for macOS, Windows or Linux. It updates itself.
 
-![Ramulus in use: Claude Code adding a feature in the agent panel and the change reviewed as a diff, two change blocks staged and the commit message drafted by the agent, a branch dragged onto main to merge it, a remote branch switched to with a double-click, every repository pulled at once, and a color scheme taken from a link](docs/demo.gif)
+![Ramulus in use: Claude Code adding a feature in a chat tab and every edit reviewed in one scrolling diff, change blocks staged and the commit message drafted by the agent, a branch dragged onto main to merge it, a branch switched to and pulled, every repository fetched and pulled at once, and a color scheme taken from a link](docs/demo.gif)
 
-[Full-quality demo (MP4, 5.6 MB)](https://github.com/a-ahandani/ramulus/raw/main/docs/demo.mp4) · [Website](https://a-ahandani.github.io/ramulus/)
+[Full-quality demo (MP4, 4.7 MB)](https://github.com/a-ahandani/ramulus/raw/main/docs/demo.mp4) · [Website](https://a-ahandani.github.io/ramulus/)
 
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
@@ -49,7 +49,7 @@ Ramulus finds Claude Code, Codex, Gemini CLI or opencode on your computer and as
 - If Claude Code stops at a usage limit, the chat carries on by itself when the limit resets.
 - Terminal tabs stay alive in the background, so switching between them is instant.
 
-![Claude Code in the agent panel below the graph, summarising the change it just made](docs/screenshots/agent.png)
+![Claude Code's chat in a tab beside the list of changes: the request, its steps folded into one line, and its summary of the change it just made](docs/screenshots/agent.png)
 
 ## Private by default
 
